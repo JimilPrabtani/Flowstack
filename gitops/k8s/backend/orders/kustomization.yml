@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+patches:
+  - path: deployment-patch.yml
+    target:
+      kind: Deployment
+      name: app
+  - path: service-patch.yml
+    target:
+      kind: Service
+      name: app
+  - target:
+      kind: Deployment
+      name: app
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: orders
+      - op: replace
+        path: /spec/template/spec/containers/0/ports/0/containerPort
+        value: 3005
+  - target:
+      kind: Service
+      name: app
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: orders
+      - op: replace
+        path: /spec/ports/0/port
+        value: 3005

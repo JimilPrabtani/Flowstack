@@ -18,3 +18,12 @@ spec:
       selfHeal: true     # auto-revert manual cluster changes back to Git
     syncOptions:
       - CreateNamespace=true   # auto-create the boutique namespace on first sync
+    # boutique-secrets is created out-of-band by scripts/bootstrap-secrets.sh
+    # (never in Git). Without this, self-heal/prune fights the Secret.
+    ignoreDifferences:
+      - group: ""
+        kind: Secret
+        name: boutique-secrets
+        namespace: boutique
+        jsonPointers:
+          - /data

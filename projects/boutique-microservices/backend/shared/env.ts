@@ -58,3 +58,16 @@ export function optionalList(name: string, fallback: string): string[] {
     .map((entry) => entry.trim())
     .filter(Boolean);
 }
+
+/** The nodeEnv/port/CORS block every service config repeated; spread it and add service-specific keys. */
+export function baseConfig(defaultPort: number) {
+  const nodeEnv = optional('NODE_ENV', 'development');
+  return {
+    nodeEnv,
+    isProduction: nodeEnv === 'production',
+    port: optionalInt('PORT', defaultPort),
+    cors: {
+      allowedOrigins: optionalList('CORS_ALLOWED_ORIGINS', 'http://localhost:3000'),
+    },
+  };
+}

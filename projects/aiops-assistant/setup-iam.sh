@@ -26,7 +26,7 @@ echo ""
 
 # =============================================================================
 # ROLE 1: aiops-lambda-role
-# Used by: aiops-fetch-logs, aiops-fetch-metrics, aiops-fetch-health
+# Used by: aiops-tools
 # =============================================================================
 LAMBDA_ROLE_NAME="aiops-lambda-role"
 
@@ -155,9 +155,7 @@ AGENT_INLINE_POLICY=$(cat <<EOF
       "Effect": "Allow",
       "Action": "lambda:InvokeFunction",
       "Resource": [
-        "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:aiops-fetch-logs",
-        "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:aiops-fetch-metrics",
-        "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:aiops-fetch-health"
+        "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:aiops-tools"
       ]
     },
     {

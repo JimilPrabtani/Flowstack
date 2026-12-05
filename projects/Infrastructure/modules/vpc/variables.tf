@@ -48,8 +48,3 @@ variable "enable_flow_logs" {
   default     = true
 }
 
-variable "flow_logs_retention_days" {
-  description = "CloudWatch retention for VPC flow logs"
-  type        = number
-  default     = 30
-}

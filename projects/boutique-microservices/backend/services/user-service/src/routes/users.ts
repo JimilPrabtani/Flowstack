@@ -14,8 +14,9 @@
  */
 
 import express, { Request, Response } from 'express';
-import { query } from '../database/connection';
-import { UserProfile, Address, ServiceResponse } from '../types';
+import { query } from '../../../../shared/db';
+import { UserProfile, Address } from '../types';
+import { ServiceResponse } from '../../../../shared/types';
 import { requireAuth, AuthedRequest } from '../../../../shared/auth';
 
 const router = express.Router();

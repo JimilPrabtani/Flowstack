@@ -201,7 +201,6 @@ docker compose exec postgres psql -U boutique_app -d auth_db
 ### Known limitations (local and cloud)
 
 - **`/profile` returns 404 for newly registered accounts.** Registration writes to `auth_db.users`, but the user-service reads `users_db.users`, and nothing synchronises them. This is a pre-existing data-model split — fixing it properly means one shared user store or a registration event.
-- **The waitlist form on the landing page does not submit anywhere.** No backend route exists; it validates client-side only and is marked `TODO` in the code.
 - ~~**`order-service` (port 3004) is unreachable.**~~ Resolved: it duplicated `orders`, was never routed to, and enforced no authentication. Removed along with its manifest, compose block, ECR repository and CI matrix entries.
 
 </details>
@@ -637,14 +636,12 @@ devops-ai-playbook/
 │   │   │       └── services/tokenStore.ts #      In-memory token (never localStorage)
 │   │   ├── backend/
 │   │   │   ├── tsconfig.base.json       #      Compiler options, shared
-│   │   │   ├── shared/                  #      Imported by every service
-│   │   │   │   ├── env.ts               #        Fail-fast env readers
-│   │   │   │   └── auth.ts              #        JWT verification, route guards
+│   │   │   ├── shared/                  #      Imported by every service: env, auth, db, metrics, createApp, types
+│   │   │   ├── Dockerfile               #      One parameterized Dockerfile for all services
 │   │   │   └── services/                #      5 Node.js microservices
-│   │   │       └── <service>/src/
-│   │   │           ├── config/env.ts    #        This service's config object
-│   │   │           └── security/        #        Token signing (auth only)
-│   │   └── database/init/               #      Local schema bootstrap
+│   │       └── <service>/src/
+│   │           ├── config/env.ts    #        This service's config object
+│   │           └── security/        #        Token signing (auth only)
 │   │
 │   ├── Infrastructure/                  #    Terraform
 │   │   ├── main.tf                      #      Wires VPC, EKS, ECR, ArgoCD
@@ -653,7 +650,7 @@ devops-ai-playbook/
 │   │
 │   └── aiops-assistant/                 #    Kira — Bedrock agent
 │       ├── app.py                       #      Streamlit chat UI
-│       ├── lambda/{fetch_logs,fetch_metrics,fetch_health}/
+│       ├── lambda/handler.py            #      All 3 tools, routed by apiPath
 │       └── schemas/                     #      OpenAPI tool definitions
 │
 ├── gitops/                              # 🔄 ArgoCD watches this folder
@@ -661,7 +658,7 @@ devops-ai-playbook/
 │   ├── kustomization.yml                #    Resource index
 │   ├── network-policies.yml             #    Default-deny + least privilege
 │   ├── secrets.example.yml              #    Template ONLY (no real values)
-│   └── k8s/{backend,frontend,database}/
+│   └── k8s/{backend,frontend,database}/   # database/init/*.sql = canonical schema (also used locally)
 │
 └── .github/workflows/ci.yml             # ⚙️ OIDC + scanning + build + push
 ```
@@ -739,307 +736,11 @@ This project underwent a full security audit. **28 issues were fixed** — 4 cri
 
 ## 📚 The Complete Concept Guide
 
-<details>
-<summary><b>Click to expand — why every tool in this project exists</b></summary>
-
-<br />
-
-The best way to understand this project is as a story where each tool exists to fix the pain caused by the step before it. This guide walks through that story, concept by concept, pointing at the actual files in this repo as it goes.
-
----
-
-### Part 1 — The Application
-
-<details>
-<summary><b>1. Microservices (vs. Monolith)</b></summary>
-
-<br />
-
-A **monolith** is one big program that does everything — login, products, orders — in a single codebase and process. Simple to start, but painful to scale: if the orders feature crashes, the whole store goes down, and to update one line you redeploy everything.
-
-**Microservices** split the app into small, independent programs that each do one job and talk over the network. This project has 6: frontend, gateway, auth, product-service, orders, user-service. If the product service crashes, the login page still works. Each lives in its own folder under `projects/boutique-microservices/backend/services/` with its own `package.json` — that independence is the whole point.
-
-The trade-off: you gain resilience and independent deployment, but now you manage 7 things instead of 1. Most of the rest of this project exists to handle that burden.
-
-</details>
-
-<details>
-<summary><b>2. The API Gateway</b></summary>
-
-<br />
-
-The React frontend could call all 6 backend services directly, but then it would need to know 6 addresses, and every request would need security handling in 6 places. Instead everything goes through **one front door**: the gateway (port 3001). It routes `/api/products` → product service, `/api/auth` → auth service.
-
-Think of it as a hotel receptionist: guests don't wander into the kitchen; they ask the front desk, which knows where everything is.
-
-**This is also the security boundary.** The gateway verifies the JWT once and passes a *trusted* identity downstream. It originally enforced nothing at all — see [Security](#-security).
-
-</details>
-
-<details>
-<summary><b>3. The Database — PostgreSQL</b></summary>
-
-<br />
-
-PostgreSQL is a relational database — data in tables, like strict spreadsheets. This project runs one Postgres server hosting **4 separate databases** (`auth_db`, `products_db`, `orders_db`, `users_db`) — one per service. That's a microservices principle: services shouldn't reach into each other's data; each owns its own.
-
-The catch: that separation is why `/profile` 404s for new accounts — the account lands in `auth_db` but the profile is read from `users_db`, and nothing syncs them. Real systems solve this with events; this one hasn't yet.
-
-</details>
-
----
-
-### Part 2 — Containers
-
-<details>
-<summary><b>4. Docker</b></summary>
-
-<br />
-
-The classic problem: "it works on my machine" — the app runs fine on your laptop but breaks on the server because Node versions or system libraries differ.
-
-A **container** packages the app *together with* everything it needs — runtime, libraries, config — into one sealed **image** that runs identically anywhere. Like a shipping container: the port crane doesn't care if it holds bananas or TVs.
-
-Each service has a `Dockerfile` — a recipe saying "start from a Node.js base, copy my code, install dependencies, run this." These use **multi-stage builds**: one stage compiles TypeScript, a second copies only the compiled output into a clean image, so build tools never ship to production.
-
-</details>
-
-<details>
-<summary><b>5. Docker Compose</b></summary>
-
-<br />
-
-Running 8 containers by hand with the right ports and links would take 8 long commands. `docker-compose.yml` describes all of them in one file, so `docker compose up` starts the whole system.
-
-Compose is great on one machine, but it can't manage containers across *many* machines. That's Kubernetes' job.
-
-</details>
-
-<details>
-<summary><b>6. Container Registry — ECR</b></summary>
-
-<br />
-
-Images built on a laptop need to reach the cloud. A **registry** is like GitHub, but for Docker images — you `push` images up, servers `pull` them down. **ECR** is AWS's registry. Terraform creates 7 repositories, one per service, with **immutable tags** so a published image can never be silently swapped.
-
-</details>
-
----
-
-### Part 3 — Kubernetes
-
-<details>
-<summary><b>7. Why Kubernetes Exists</b></summary>
-
-<br />
-
-In production you run containers across multiple servers, and something must answer: *Which server has room? A container died — who restarts it? Traffic spiked — who starts more copies?*
-
-Kubernetes is that someone — an **orchestrator**, like air traffic control for containers. You declare the *destination* ("2 copies of auth running at all times") and it continuously makes reality match. This **desired state** model is the single most important idea in Kubernetes.
-
-</details>
-
-<details>
-<summary><b>8. The Kubernetes Building Blocks</b></summary>
-
-<br />
-
-All in `gitops/k8s/`:
-
-- **Pod** — the smallest unit; a wrapper around your container. Pods are disposable — they die, get replaced, and their IP changes every time.
-- **Deployment** — the manager: "keep 2 identical auth pods alive using this image." Pod dies → replaced. New image → **rolling update** (start new, then kill old, so users see no downtime).
-- **Service** — a stable address. Since pod IPs change constantly, a Service gives a fixed name (`boutique-postgres:5432`) and load-balances across whatever pods exist. The phone number that stays the same when the person moves house.
-- **StatefulSet** — a Deployment for things that must *remember*, like databases. Regular pods are amnesiacs; a StatefulSet gives Postgres a stable identity and a persistent disk.
-- **Namespace** — a folder inside the cluster. App in `boutique`, monitoring in `monitoring`, ArgoCD in `argocd` — so they don't collide and you can delete one group cleanly (exactly why teardown starts with `kubectl delete namespace boutique`).
-- **ConfigMap / Secret** — settings injected into pods instead of baked into images. ConfigMaps for normal config, Secrets for passwords.
-- **NetworkPolicy** — a firewall between pods. This project uses **default-deny**: nothing talks to anything unless explicitly allowed. Without it, any compromised pod could open a connection straight to Postgres.
-- **Job** — a pod that runs once and exits. `restore-job.yml` loads the SQL schema and stops.
-- **kubectl** — the remote control. `kubectl port-forward` creates a temporary encrypted tunnel from your laptop to a Service inside the cluster — that's how you open the store at localhost:3000 without exposing it to the internet.
-
-</details>
-
-<details>
-<summary><b>9. EKS — Managed Kubernetes</b></summary>
-
-<br />
-
-Running Kubernetes' "brain" (the control plane) is hard: databases, certificates, upgrades. **EKS** means AWS runs the brain (~$73/month) and you manage only the **worker nodes** — the EC2 machines your pods run on.
-
-From this repo's own [Issues.md](projects/Issues.md): each instance type has a hard pod limit (t3.medium = 17 pods) because pods consume network addresses — which is why the instance type had to be upgraded.
-
-</details>
-
----
-
-### Part 4 — Cloud Infrastructure
-
-<details>
-<summary><b>10. VPC and Subnets</b></summary>
-
-<br />
-
-A **VPC** is your own private, fenced-off section of AWS's network — like renting a floor in an office building. **Subnets** are rooms on that floor. A **public subnet** has a route to the internet; a **private subnet** doesn't.
-
-This VPC has 3 public and 3 private subnets across 3 **availability zones** (physically separate data centres), so one data centre failing doesn't take everything down.
-
-> **Updated:** this project originally placed worker nodes in *public* subnets with public IPs — meaning the machine running your database was directly internet-addressable. Nodes now run in **private** subnets and reach the internet through a **NAT gateway**, which allows outbound traffic (pulling images) while blocking all inbound.
-
-</details>
-
-<details>
-<summary><b>11. Terraform — Infrastructure as Code</b></summary>
-
-<br />
-
-You *could* build the VPC and cluster by clicking through the AWS console. But clicks aren't repeatable, reviewable, or undoable. **IaC** means describing infrastructure in text files so it can be version-controlled, reviewed, recreated identically, and destroyed cleanly.
-
-Three commands: `terraform plan` ("here's what I *would* change"), `terraform apply` ("do it"), `terraform destroy` ("delete it all"). Like Kubernetes, it's **declarative**.
-
-Key ideas in `projects/Infrastructure/`:
-
-- **Modules** — reusable folders of Terraform, like functions. `main.tf` is short because it just wires together `vpc`, `eks`, `ecr`, and `argocd`.
-- **State file** (`terraform.tfstate`) — Terraform's memory of what it built and the real-world IDs. Lose it and Terraform forgets it owns your (still-billing!) infrastructure. It also contains secrets in plaintext, which is why the pro move is an encrypted S3 backend, not a laptop.
-- **Variables** — the knobs (instance type, cluster name), kept separate from logic.
-- **Validation** — `public_access_cidrs` has a rule *rejecting* `0.0.0.0/0`, so `plan` fails rather than silently exposing the cluster.
-
-</details>
-
----
-
-### Part 5 — Automation
-
-<details>
-<summary><b>12. CI/CD — GitHub Actions</b></summary>
-
-<br />
-
-**CI**: every change is automatically built and tested, so broken code is caught immediately. **CD**: getting it to production is automated too.
-
-The robot lives in `.github/workflows/ci.yml`. It builds all 7 images using a **matrix strategy** (the same steps run 7 times in parallel), scans them, and pushes to ECR.
-
-> **Updated:** credentials were originally permanent AWS access keys in GitHub Secrets — they never expire and grant standing account access to anyone who can run a workflow. The pipeline now uses **OIDC**: GitHub proves its identity to AWS per-run and receives credentials valid for about an hour. There is no permanent key to steal.
-
-</details>
-
-<details>
-<summary><b>13. Image Tagging with the Commit SHA</b></summary>
-
-<br />
-
-Every image is tagged with the git commit hash (`auth:f712350...`) instead of `latest`. `latest` is a moving target — you can never be sure what's running. A SHA tag is traceable: see a pod running `auth:f712350` and you know *exactly* which code it contains.
-
-Combined with **immutable** ECR tags, that guarantee actually holds — with mutable tags, someone could push different content under the same SHA.
-
-</details>
-
-<details>
-<summary><b>14. GitOps — ArgoCD</b></summary>
-
-<br />
-
-Traditional deployment: a human runs `kubectl apply` and *pushes* to the cluster. Over time nobody's sure what's deployed, and manual hotfixes drift from Git.
-
-**GitOps flips it**: the Git repo *is* the source of truth, and an agent inside the cluster — **ArgoCD** — continuously *pulls* from Git and makes the cluster match.
-
-The full loop: **push code → CI builds images and updates the image tag in `gitops/k8s/` (a Git commit!) → ArgoCD notices → cluster updates itself.** Nobody runs `kubectl apply` for deployments.
-
-- **Auto-sync**: apply Git changes automatically.
-- **Self-heal**: manual cluster fiddling gets reverted to match Git. Drift becomes impossible — which is also a *security* property.
-
-**Kustomize** (`kustomization.yml`) is the index card listing which YAML files make up the app.
-
-> **The GitOps secrets tension:** ArgoCD needs manifests in Git, but secrets must *not* be in Git. This project resolves it by creating the Secret out-of-band (`scripts/bootstrap-secrets.sh`) and annotating it so ArgoCD won't prune it.
-
-</details>
-
----
-
-### Part 6 — Observability
-
-<details>
-<summary><b>15. Metrics — Prometheus</b></summary>
-
-<br />
-
-Once the app runs in the cloud you're blind without instruments. **Metrics** are numbers over time: requests per second, error counts, memory usage. Each service exposes a `/metrics` page, and **Prometheus** visits ("**scrapes**") every service on a schedule and stores the history.
-
-This is *pull-based*: Prometheus fetches from apps; apps don't send. The **ServiceMonitor** is the note telling Prometheus "these services exist, scrape them at `/metrics`" — [Issues.md](projects/Issues.md) documents how getting its labels wrong meant no data at all.
-
-</details>
-
-<details>
-<summary><b>16. Dashboards — Grafana</b></summary>
-
-<br />
-
-Prometheus stores numbers but is ugly to read. **Grafana** turns them into graphs — request rates, p95 latency ("95% of requests finish faster than this" — far more honest than an average), error rates, restarts. The dashboard auto-loads via a ConfigMap: dashboards as code, same philosophy as everything else.
-
-</details>
-
-<details>
-<summary><b>17. Logs — Fluent Bit → CloudWatch</b></summary>
-
-<br />
-
-Metrics say *something is wrong*; **logs** say *what happened*. But pod logs vanish when pods die. **Fluent Bit** is a small agent on every node that ships all pod logs to **CloudWatch**, so they survive and are searchable in one place. This matters for the next part.
-
-</details>
-
----
-
-### Part 7 — AIOps and Security
-
-<details>
-<summary><b>18. Kira — the Bedrock Agent</b></summary>
-
-<br />
-
-**AIOps** = using AI to help operate systems. Kira is an **AI agent**: an LLM (via **AWS Bedrock**) given *tools* it can call. Her three tools are **Lambda functions** — code AWS runs on demand, no server needed: `fetch_logs` (CloudWatch), `fetch_metrics` (Prometheus), `fetch_health` (pods).
-
-Ask "why are we seeing 503 errors?" and the model *decides for itself* which tools to call, reads real production data, and reasons to an answer. The `schemas/` folder holds the tool "menus" (OpenAPI) describing what each Lambda accepts. The chat window is a **Streamlit** app. This is the same tool-calling pattern that powers coding agents like Claude Code.
-
-</details>
-
-<details>
-<summary><b>19. IAM and IRSA — Who's Allowed to Do What</b></summary>
-
-<br />
-
-**IAM** is AWS's permission system: every action needs an identity with a policy allowing it. **IRSA** (IAM Roles for Service Accounts) solves a subtle problem: a *pod* needing AWS permissions. Instead of stuffing AWS keys into the pod (dangerous), IRSA lets a specific Kubernetes service account *assume* an IAM role with exactly the permissions it needs — no stored keys.
-
-The EBS storage driver uses this. The principle behind all of it: **least privilege** — everything gets the minimum permission needed, nothing more.
-
-</details>
-
-<details>
-<summary><b>20. Secrets Management — This Repo's Teaching Moment</b></summary>
-
-<br />
-
-`gitops/secrets.yml` used to hold the database password in Git as plain text. The rule: **Git is forever** — deleting the file leaves the password in history.
-
-**This has now been fixed**, and the fix is the lesson:
-
-| Problem | Solution used here |
-|---|---|
-| Secret in Git | Deleted, untracked, gitignored |
-| ArgoCD needs manifests in Git | Secret created out-of-band, annotated `Prune=false` |
-| Silent fallback defaults | Services validate on boot and *refuse to start* |
-| No rotation path | Documented `git filter-repo` history purge |
-
-The industry solutions — **Sealed Secrets**, **External Secrets Operator**, **SOPS** — all boil down to: put an *encrypted* or *reference-only* version in Git and let something inside the cluster resolve the real value. `gitops/secrets.example.yml` documents both migration paths.
-
-> **The password is still in this repo's Git history.** That's the whole point of the lesson: prevention is far cheaper than cleanup. See [Security](#-security) for the rotation steps.
-
-</details>
-
----
-
-### The One-Paragraph Summary
-
-You wrote a store as 7 small services → Docker packs each into a portable box → ECR stores the boxes → Kubernetes (on EKS) runs and heals them across servers → Terraform builds all the AWS scaffolding from code → GitHub Actions automatically builds, scans, and tags new boxes on every change → ArgoCD watches Git and keeps the cluster matching it → Prometheus and Grafana show you it's healthy → Fluent Bit archives the logs → and Kira reads all of that to diagnose incidents in plain English. Every layer replaces a manual, error-prone human task with declared, version-controlled automation.
-
-</details>
+The long-form explanations live in [docs/](docs/) — this README is the runbook, those are the textbooks:
+
+- [Part 1 — System Design Foundations](docs/part1-system-design.md) — microservices, gateways, Kubernetes, Terraform, GitOps, observability
+- [Part 1b — Beginner Concepts](docs/part1-beginner-concepts.md) — Git, Linux, Docker, CI/CD, IaC in plain language
+- [Part 2 — The Workflow](docs/part2-workflow.md) — local dev → CI → Terraform → ArgoCD → Kira, stage by stage
 
 ---
 
@@ -1052,19 +753,7 @@ You wrote a store as 7 small services → Docker packs each into a portable box 
 
 ### Project instructions
 
-The repo root contains **[`CLAUDE.md`](CLAUDE.md)**, which Claude Code loads automatically as project instructions. Its contents are mirrored here for visibility:
-
-> **You are operating in safe execution mode.**
->
-> Before executing any command:
-> - Before taking any action, briefly explain what you're about to do in 1–2 simple sentences
-> - Use plain language, avoid jargon
-> - Say WHY, not just WHAT
-> - Then proceed with the action
->
-> Always prefer clear reasoning before action.
-
-> ⚠️ **`CLAUDE.md` must stay a real file at the repo root.** Claude Code reads it from disk — this README section is a mirror for human readers, not a replacement. Edit `CLAUDE.md` to change the behaviour, then update this section to match.
+The repo root contains **[`CLAUDE.md`](CLAUDE.md)**, which Claude Code loads automatically as project instructions (safe execution mode: explain before acting, plain language). ⚠️ It must stay a real file at the repo root — edit it there, not here.
 
 ### MCP servers
 
@@ -1084,7 +773,6 @@ Full setup: **[`docs/claude-setup.md`](docs/claude-setup.md)**
 | Part 1 | System design foundations — 12 pillars | [`docs/part1-system-design.md`](docs/part1-system-design.md) |
 | Part 1b | Beginner-friendly concepts | [`docs/part1-beginner-concepts.md`](docs/part1-beginner-concepts.md) |
 | Part 2 | Full workflow — developer to AIOps | [`docs/part2-workflow.md`](docs/part2-workflow.md) |
-| Part 3 | Hands-on deployment | [`projects/README.md`](projects/README.md) |
 | Part 4 | AIOps integration — Kira | [`projects/aiops-assistant/README.md`](projects/aiops-assistant/README.md) |
 
 </details>

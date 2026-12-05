@@ -64,7 +64,7 @@ resource "aws_iam_role_policy_attachment" "cluster_policy" {
 resource "aws_eks_cluster" "eks" {
   name     = var.cluster_name
   role_arn = aws_iam_role.eks_cluster_role.arn
-  version  = var.kubernetes_version
+  version  = "1.34"
 
   access_config {
     authentication_mode                         = "API_AND_CONFIG_MAP"
@@ -90,7 +90,7 @@ resource "aws_eks_cluster" "eks" {
 
   # Audit logs are the primary forensic record of who did what to the cluster.
   # Previously none of these were enabled.
-  enabled_cluster_log_types = var.cluster_log_types
+  enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 
   dynamic "encryption_config" {
     for_each = var.enable_secrets_encryption ? [1] : []
@@ -112,7 +112,7 @@ resource "aws_eks_cluster" "eks" {
 # otherwise creates it with "never expire".
 resource "aws_cloudwatch_log_group" "cluster" {
   name              = "/aws/eks/${var.cluster_name}/cluster"
-  retention_in_days = var.log_retention_days
+  retention_in_days = 30
 }
 
 # -----------------------------------------------------------------------------

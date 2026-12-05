@@ -1,0 +1,99 @@
+name: Container Security
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'projects/boutique-microservices/**/Dockerfile'
+      - 'projects/boutique-microservices/docker-compose.yml'
+      - 'gitops/k8s/**'
+      - '.github/workflows/container-security.yml'
+  pull_request:
+    paths:
+      - 'projects/boutique-microservices/**/Dockerfile'
+      - 'projects/boutique-microservices/docker-compose.yml'
+      - 'gitops/k8s/**'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  hadolint:
+    name: Hadolint Dockerfiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/backend/services/auth/Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/backend/services/gateway/Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/backend/services/orders/Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/backend/services/product-service/Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/backend/services/user-service/Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: projects/boutique-microservices/frontend/Dockerfile
+
+  trivy-fs:
+    name: Trivy filesystem + misconfig
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-fs.sarif
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('trivy-fs.sarif') != ''
+        with:
+          sarif_file: trivy-fs.sarif
+          category: trivy-fs
+
+  kube-lint:
+    name: Kube conformance + policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kubeconform
+        uses: yorinasub17/kubeconform-action@v1
+        with:
+          files: gitops/k8s
+          strict: true
+      - name: Kube-linter
+        uses: stackrox/kube-linter-action@v1
+        with:
+          directory: gitops/k8s
+          config: .kube-linter.yaml
+      - name: Checkov Kubernetes
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: gitops/k8s
+          framework: kubernetes
+          compact: true
+          hard_fail_on: HIGH,CRITICAL
+
+  dockerfile-gates:
+    name: Pinned base + non-root gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enforce pinned images and USER
+        run: |
+          set -euo pipefail
+          ! grep -R --include='Dockerfile' -n "FROM node:20-alpine\|FROM nginx:1.27-alpine\|FROM postgres:15-alpine" projects/ || (echo "FAIL: unpinned base image (use 20.18.1 / 1.27.3 / 15.10)" && exit 1)
+          ! grep -R --include='*.yml' -n "imagePullPolicy: IfNotPresent" gitops/k8s/ || echo "WARN: IfNotPresent with mutable tag — prefer digest pin + Always"
+          ! grep -R --include='*.yml' -n "storageClassName: gp2" gitops/k8s/ || (echo "FAIL: gp2 storage (use gp3 encrypted)" && exit 1)
+          echo "Container gates passed."

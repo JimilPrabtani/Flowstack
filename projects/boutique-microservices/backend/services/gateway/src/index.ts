@@ -10,7 +10,7 @@ dotenv.config();
 // Imported after dotenv so validation sees loaded values; throws on boot if
 // JWT_ACCESS_SECRET or any service URL is missing.
 import { config } from './config/env';
-import { metricsMiddleware, setupMetrics } from './metrics';
+import { metricsMiddleware, setupMetrics } from '../../../shared/metrics';
 import {
   requireAuth,
   optionalAuth,

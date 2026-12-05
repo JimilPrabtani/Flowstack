@@ -17,8 +17,9 @@
 
 import express, { Request, Response } from 'express';
 import axios from 'axios';
-import { query, getPool } from '../database/connection';
-import { Order, ServiceResponse } from '../types';
+import { query, getPool } from '../../../../shared/db';
+import { Order } from '../types';
+import { ServiceResponse } from '../../../../shared/types';
 import { config } from '../config/env';
 import { requireAuth, requireRole, AuthedRequest } from '../../../../shared/auth';
 
@@ -64,12 +65,16 @@ function validateOrderItems(raw: unknown): ValidatedItem[] {
     if (typeof productId !== 'string' || productId.trim() === '') {
       throw new Error(`Item ${index}: productId must be a non-empty string`);
     }
+    const pid = productId.trim();
+    if (pid.length > 64 || !/^[A-Za-z0-9_:\-]+$/.test(pid)) {
+      throw new Error(`Item ${index}: productId has invalid format`);
+    }
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY_PER_ITEM) {
       throw new Error(
         `Item ${index}: quantity must be an integer between 1 and ${MAX_QUANTITY_PER_ITEM}`
       );
     }
-    return { productId: productId.trim(), quantity };
+    return { productId: pid, quantity };
   });
 }
 
@@ -110,7 +115,7 @@ router.post('/', async (req: Request, res: Response) => {
     for (const item of items) {
       const response = await axios.get(
         `${config.productsServiceUrl}/${encodeURIComponent(item.productId)}`,
-        { timeout: 5000 }
+        { timeout: 5000, maxContentLength: 16 * 1024, maxBodyLength: 16 * 1024 }
       );
       const product = response.data?.data;
 

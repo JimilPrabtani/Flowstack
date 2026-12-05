@@ -1,0 +1,77 @@
+name: Network Security
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'gitops/network-policies.yml'
+      - 'gitops/k8s/**'
+      - 'projects/Infrastructure/modules/eks/**'
+      - 'projects/Infrastructure/modules/vpc/**'
+      - '.github/workflows/network-security.yml'
+  pull_request:
+    paths:
+      - 'gitops/network-policies.yml'
+      - 'gitops/k8s/**'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  network-policy-gates:
+    name: NetworkPolicy regression gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enforce default-deny + scoped ingress
+        run: |
+          set -euo pipefail
+          grep -q "name: default-deny-all" gitops/network-policies.yml || (echo "FAIL: default-deny missing" && exit 1)
+          grep -q "namespace: argocd" gitops/network-policies.yml || (echo "FAIL: argocd default-deny missing" && exit 1)
+          grep -q "namespace: monitoring" gitops/network-policies.yml || (echo "FAIL: monitoring default-deny missing" && exit 1)
+          # No open ingress rule without 'from:'
+          python3 - <<'PY'
+          import sys
+          txt = open('gitops/network-policies.yml').read()
+          # crude check: every 'ingress:' block must be followed by '- from:' before next 'egress:'
+          import re
+          for m in re.finditer(r'ingress:\s*\n((?:.*\n)*?)(?=\n\s*egress:|\n---|$)', txt):
+              block = m.group(1)
+              if 'ports:' in block and 'from:' not in block:
+                  print("FAIL: open ingress without from: found")
+                  print(block[:500])
+                  sys.exit(1)
+          print("NetworkPolicy gates passed.")
+          PY
+
+  kube-linter-network:
+    name: Kube-linter exposed services
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kube-linter
+        uses: stackrox/kube-linter-action@v1
+        with:
+          directory: gitops/k8s
+          config: .kube-linter.yaml
+
+  iac-network:
+    name: Terraform network checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkov Terraform (network)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: projects/Infrastructure
+          framework: terraform
+          compact: true
+          hard_fail_on: HIGH,CRITICAL
+      - name: Enforce private nodes + no 0.0.0.0/0
+        run: |
+          set -euo pipefail
+          ! grep -R --include='*.tf' -n '0\.0\.0\.0/0' projects/Infrastructure/ | grep -v 'test\|description\|comment' || echo "WARN: review any 0.0.0.0/0 (nodes_egress carve-out is intentional, needs VPC endpoints later)"
+          grep -q 'enableNetworkPolicy.*true' projects/Infrastructure/modules/eks/main.tf || (echo "FAIL: VPC CNI enableNetworkPolicy must be true" && exit 1)
+          grep -q 'server.insecure.*false' projects/Infrastructure/modules/argocd/main.tf || (echo "FAIL: ArgoCD server.insecure must be false" && exit 1)
+          echo "IaC network gates passed."

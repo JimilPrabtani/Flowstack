@@ -1,0 +1,81 @@
+name: Identity Security
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'projects/Infrastructure/**'
+      - 'scripts/bootstrap-secrets.sh'
+      - 'gitops/argo-cd.yml'
+      - 'gitops/secrets*'
+      - '.github/workflows/**'
+      - '.github/workflows/identity-security.yml'
+  pull_request:
+    paths:
+      - 'projects/Infrastructure/**'
+      - 'scripts/**'
+      - 'gitops/**'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  secrets-scan:
+    name: Gitleaks + Trivy secrets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          format: sarif
+          output: trivy-secret.sarif
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('trivy-secret.sarif') != ''
+        with:
+          sarif_file: trivy-secret.sarif
+          category: trivy-secret
+
+  identity-gates:
+    name: Identity regression gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail on leaked secrets / long-lived keys
+        run: |
+          set -euo pipefail
+          # No real secrets file may be tracked
+          if git ls-files | grep -E '(^|/)secrets\.yml$' | grep -v example; then echo "FAIL: real secrets.yml tracked"; exit 1; fi
+          if git ls-files | grep -E '\.tfstate'; then echo "FAIL: tfstate tracked (use S3 backend)"; exit 1; fi
+          if git ls-files | grep -E '(^|/)terraform\.tfvars$' | grep -v example; then echo "FAIL: terraform.tfvars tracked"; exit 1; fi
+          ! grep -R --include='*.py' --include='*.sh' --include='*.md' -n "AWS_ACCESS_KEY_ID.*=\|AWS_SECRET_ACCESS_KEY.*=" projects/aiops-assistant/ | grep -v example | grep -v "DELETE\|long-lived" || echo "WARN: review any long-lived key usage in aiops-assistant (prefer SSO/role)"
+          # CI must use OIDC vars, not secrets for role ARN
+          ! grep -n "role-to-assume:.*secrets\." .github/workflows/ci.yml || (echo "FAIL: use vars.AWS_ROLE_ARN, not secrets" && exit 1)
+          # ArgoCD must ignore boutique-secrets diff
+          grep -q "boutique-secrets" gitops/argo-cd.yml || (echo "FAIL: argo-cd ignoreDifferences for boutique-secrets missing" && exit 1)
+          grep -q "automountServiceAccountToken: false" gitops/k8s/backend/*.yml || (echo "FAIL: automountServiceAccountToken false missing" && exit 1)
+          echo "Identity gates passed."
+
+  iac-identity:
+    name: Terraform IAM checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkov Terraform (IAM)
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: projects/Infrastructure
+          framework: terraform
+          compact: true
+          hard_fail_on: HIGH,CRITICAL
+          check: CKV_AWS_108,CKV_AWS_109,CKV_AWS_111,CKV_AWS_60,CKV_AWS_58

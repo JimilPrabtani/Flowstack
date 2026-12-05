@@ -7,7 +7,7 @@
 # serves with nginx, so the runtime image contains no build tooling at all.
 # =============================================================================
 
-FROM node:20-alpine AS builder
+FROM node:20.18.1-alpine AS builder
 
 WORKDIR /app
 
@@ -24,7 +24,7 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 # Runtime
 # -----------------------------------------------------------------------------
-FROM nginx:1.27-alpine
+FROM nginx:1.27.3-alpine
 
 # Serve on 8080 rather than 80 so the process never needs the
 # NET_BIND_SERVICE capability and can run as an unprivileged user.

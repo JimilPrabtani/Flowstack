@@ -23,12 +23,6 @@ variable "node_group_name" {
   type        = string
 }
 
-variable "kubernetes_version" {
-  description = "EKS control plane version"
-  type        = string
-  default     = "1.34"
-}
-
 variable "instance_types" {
   description = "List of EC2 instance types for worker nodes"
   type        = list(string)
@@ -90,18 +84,6 @@ variable "public_access_cidrs" {
     condition     = !contains(var.public_access_cidrs, "0.0.0.0/0")
     error_message = "public_access_cidrs must not contain 0.0.0.0/0. Restrict it to known source IPs."
   }
-}
-
-variable "cluster_log_types" {
-  description = "Control-plane log types to ship to CloudWatch"
-  type        = list(string)
-  default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
-}
-
-variable "log_retention_days" {
-  description = "CloudWatch retention for control-plane logs"
-  type        = number
-  default     = 30
 }
 
 variable "enable_secrets_encryption" {

@@ -56,6 +56,7 @@ spec:
 
 ---
 # Prometheus scrapes /metrics on every app pod.
+# Scoped to the Prometheus server pods only — not every pod in monitoring.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -70,6 +71,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - protocol: TCP
           port: 3001
@@ -98,7 +102,14 @@ spec:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    # Restricted: only the ingress controller may reach the frontend.
+    # kubectl port-forward bypasses NetworkPolicy via the kubelet, so it keeps
+    # working without this opening to every pod in every namespace.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
         - protocol: TCP
           port: 8080
   egress:
@@ -133,10 +144,9 @@ spec:
       ports:
         - protocol: TCP
           port: 3001
-    # Allow port-forward / ingress controllers from outside the namespace.
-    - ports:
-        - protocol: TCP
-          port: 3001
+    # NOTE: kubectl port-forward bypasses NetworkPolicy via the kubelet, so no
+    # open ingress rule is needed for local access. If an ingress controller
+    # is added later, allow only its namespace here — never 0.0.0.0/any-pod.
   egress:
     - to:
         - podSelector:
@@ -189,13 +199,29 @@ spec:
     - Ingress
     - Egress
   ingress:
+    # Gateway may reach every backend on its own service port only.
     - from:
         - podSelector:
             matchLabels:
               app: gateway
+      ports:
+        - protocol: TCP
+          port: 3002
+        - protocol: TCP
+          port: 3003
+        - protocol: TCP
+          port: 3005
+        - protocol: TCP
+          port: 3006
+    # Orders may reach ONLY product-service:3003 (authoritative pricing).
+    # It must NOT reach auth/user-service/orders on any port.
+    - from:
         - podSelector:
             matchLabels:
               app: orders
+      ports:
+        - protocol: TCP
+          port: 3003
   egress:
     - to:
         - podSelector:
@@ -282,3 +308,28 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+---
+# Default-deny for the platform namespaces. The boutique policies above do not
+# cover argocd/monitoring — without these, a pod compromised in monitoring
+# (which boutique trusts for scraping) has unrestricted ingress/egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: argocd
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress

@@ -33,7 +33,13 @@ export const config = {
     audience: optional('JWT_AUDIENCE', 'boutique-api'),
   },
 
-  bcryptRounds: optionalInt('BCRYPT_ROUNDS', 12),
+  bcryptRounds: (() => {
+    const v = optionalInt('BCRYPT_ROUNDS', 12);
+    if (v < 10 || v > 14) {
+      throw new Error(`[config] BCRYPT_ROUNDS must be between 10 and 14 (got ${v}). Higher values cause CPU self-DoS.`);
+    }
+    return v;
+  })(),
 
   // Explicit allowlist. `cors()` with no arguments emits
   // `Access-Control-Allow-Origin: *`, which cannot be used with credentials

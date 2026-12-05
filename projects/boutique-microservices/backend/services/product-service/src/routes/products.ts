@@ -1,6 +1,7 @@
 import express from 'express';
-import { query } from '../database/connection';
-import { Product, ServiceResponse, PaginationParams } from '../types';
+import { query } from '../../../../shared/db';
+import { Product, PaginationParams } from '../types';
+import { ServiceResponse } from '../../../../shared/types';
 
 const router = express.Router();
 

@@ -9,8 +9,8 @@
 #
 # What to do BEFORE running this script (on AWS Console):
 #   1. Create IAM role: aiops-lambda-role  (for Lambda functions)
-#   2. Create 3 Lambda functions and paste code from lambda/ directory
-#   3. Add Bedrock invoke permission to each Lambda (or run the 3 commands below)
+#   2. Create 1 Lambda function (aiops-tools) and paste lambda/handler.py
+#   3. Add Bedrock invoke permission to it (or let this script do it)
 #   4. Create IAM role: aiops-bedrock-agent-role  (for Bedrock Agent)
 #
 # Usage:
@@ -39,14 +39,13 @@ echo ""
 # =============================================================================
 echo "[0/3] Pre-flight checks..."
 
-for FUNC in aiops-fetch-logs aiops-fetch-metrics aiops-fetch-health; do
-  if ! aws lambda get-function --function-name "$FUNC" --region "$REGION" &>/dev/null; then
-    echo "  ✗ Lambda '$FUNC' not found in $REGION"
-    echo "    Create it on the AWS Console first, then re-run this script."
-    exit 1
-  fi
-  echo "  ✓ Lambda: $FUNC"
-done
+FUNC="aiops-tools"
+if ! aws lambda get-function --function-name "$FUNC" --region "$REGION" &>/dev/null; then
+  echo "  ✗ Lambda '$FUNC' not found in $REGION"
+  echo "    Create it on the AWS Console first, then re-run this script."
+  exit 1
+fi
+echo "  ✓ Lambda: $FUNC"
 
 if ! aws iam get-role --role-name "$AGENT_ROLE_NAME" &>/dev/null; then
   echo "  ✗ IAM role '$AGENT_ROLE_NAME' not found"
@@ -63,26 +62,22 @@ echo "  ✓ IAM role: $AGENT_ROLE_NAME"
 echo ""
 echo "[1/3] Configuring Lambda functions..."
 
-for FUNC in aiops-fetch-logs aiops-fetch-metrics aiops-fetch-health; do
-  aws lambda update-function-configuration \
-    --function-name "$FUNC" \
-    --timeout 30 \
-    --region "$REGION" \
-    --query 'FunctionName' --output text > /dev/null
-  echo "  ✓ $FUNC timeout set to 30s"
-done
+aws lambda update-function-configuration \
+  --function-name "$FUNC" \
+  --timeout 30 \
+  --region "$REGION" \
+  --query 'FunctionName' --output text > /dev/null
+echo "  ✓ $FUNC timeout set to 30s"
 
 echo ""
-echo "  Adding Bedrock invoke permissions..."
+echo "  Adding Bedrock invoke permission..."
 
-for FUNC in aiops-fetch-logs aiops-fetch-metrics aiops-fetch-health; do
-  aws lambda add-permission \
-    --function-name "$FUNC" \
-    --statement-id "AllowBedrockInvoke" \
-    --action "lambda:InvokeFunction" \
-    --principal "bedrock.amazonaws.com" \
-    --region "$REGION" 2>/dev/null && echo "  ✓ $FUNC" || echo "  ✓ $FUNC (permission already exists)"
-done
+aws lambda add-permission \
+  --function-name "$FUNC" \
+  --statement-id "AllowBedrockInvoke" \
+  --action "lambda:InvokeFunction" \
+  --principal "bedrock.amazonaws.com" \
+  --region "$REGION" 2>/dev/null && echo "  ✓ $FUNC" || echo "  ✓ $FUNC (permission already exists)"
 
 # =============================================================================
 # STEP 2: Create Bedrock Agent
@@ -145,19 +140,19 @@ client = boto3.client("bedrock-agent", region_name=region)
 action_groups = [
     {
         "name": "fetch_logs",
-        "func": "aiops-fetch-logs",
+        "func": "aiops-tools",
         "schema": "fetch_logs.json",
         "desc": "Search CloudWatch Logs for errors, warnings, and application events",
     },
     {
         "name": "fetch_metrics",
-        "func": "aiops-fetch-metrics",
+        "func": "aiops-tools",
         "schema": "fetch_metrics.json",
         "desc": "Retrieve CloudWatch performance metrics (CPU, memory, latency, error rates)",
     },
     {
         "name": "fetch_service_health",
-        "func": "aiops-fetch-health",
+        "func": "aiops-tools",
         "schema": "fetch_health.json",
         "desc": "Check live health status of EKS cluster, node groups, and crashing pods",
     },

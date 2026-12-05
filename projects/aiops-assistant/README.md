@@ -41,20 +41,18 @@ This creates:
 
 | Role | Used By | Permissions |
 |------|---------|-------------|
-| `aiops-lambda-role` | All 3 Lambda functions | CloudWatch Logs read, EKS describe, Lambda basic execution |
-| `aiops-bedrock-agent-role` | Bedrock Agent | Invoke the 3 Lambda functions, invoke Bedrock models |
+| `aiops-lambda-role` | The Lambda function | CloudWatch Logs read, EKS describe, Lambda basic execution |
+| `aiops-bedrock-agent-role` | Bedrock Agent | Invoke the Lambda function, invoke Bedrock models |
 
 ---
 
-## Step 2: Create the Lambda Functions
+## Step 2: Create the Lambda Function
 
-Create the following 3 Lambda functions in the AWS Console (or via CLI). Use the code from the `lambda/` directory.
+Create one Lambda function in the AWS Console (or via CLI). All three tools live in `lambda/handler.py`, routed by API path; the same function ARN is attached to all 3 action groups.
 
 | Function Name | Code File | Execution Role |
 |---------------|-----------|----------------|
-| `aiops-fetch-logs` | `lambda/fetch_logs/lambda_function.py` | `aiops-lambda-role` |
-| `aiops-fetch-metrics` | `lambda/fetch_metrics/lambda_function.py` | `aiops-lambda-role` |
-| `aiops-fetch-health` | `lambda/fetch_health/lambda_function.py` | `aiops-lambda-role` |
+| `aiops-tools` | `lambda/handler.py` | `aiops-lambda-role` |
 
 Runtime: **Python 3.12** | Timeout: **30 seconds**
 
@@ -62,14 +60,8 @@ Runtime: **Python 3.12** | Timeout: **30 seconds**
 
 ## Step 3: Update the Prometheus URL
 
-Both `fetch_metrics` and `fetch_health` lambdas query Prometheus directly. Update the `PROMETHEUS_URL` placeholder in each file before uploading the code.
+The `fetch_metrics` and `fetch_health` tools query Prometheus directly. Update the `PROMETHEUS_URL` placeholder in `lambda/handler.py` before uploading the code:
 
-In `lambda/fetch_metrics/lambda_function.py`:
-```python
-PROMETHEUS_URL = "http://<YOUR_PROMETHEUS_ELB_URL>:9090"
-```
-
-In `lambda/fetch_health/lambda_function.py`:
 ```python
 PROMETHEUS_URL = "http://<YOUR_PROMETHEUS_ELB_URL>:9090"
 ```
@@ -156,9 +148,7 @@ aiops-assistant/
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
 ├── lambda/
-│   ├── fetch_logs/         # CloudWatch Logs query
-│   ├── fetch_metrics/      # Prometheus metrics query
-│   └── fetch_health/       # EKS cluster health check
+│   └── handler.py          # All 3 tools (logs, metrics, health), routed by apiPath
 ├── schemas/
 │   ├── fetch_logs.json     # OpenAPI schema for fetch_logs
 │   ├── fetch_metrics.json  # OpenAPI schema for fetch_metrics
@@ -211,7 +201,7 @@ kubectl get pods -n amazon-cloudwatch
 If the log group doesn't exist yet, run the sample data generator first (Step 5) which creates `/app/production`.
 
 ### fetch_health uses wrong cluster name
-The Lambda defaults to cluster name `eks-cluster`. If your cluster has a different name, update `DEFAULT_CLUSTER` in `lambda/fetch_health/lambda_function.py` before uploading the function code.
+The Lambda defaults to cluster name `eks-cluster`. If your cluster has a different name, update `DEFAULT_CLUSTER` in `lambda/handler.py` before uploading the function code.
 
 ### Lambda execution role missing permissions
 If `fetch_health` returns an access denied error on `eks:DescribeCluster`, the inline policy may not have propagated yet (IAM can take ~10–15 seconds). Wait and retry. If it persists, verify the inline policy is attached:

@@ -128,19 +128,24 @@ jobs:
         include:
           - service: auth
             context: projects/boutique-microservices/backend
-            dockerfile: services/auth/Dockerfile
+            dockerfile: Dockerfile
+            port: '3002'
           - service: gateway
             context: projects/boutique-microservices/backend
-            dockerfile: services/gateway/Dockerfile
+            dockerfile: Dockerfile
+            port: '3001'
           - service: orders
             context: projects/boutique-microservices/backend
-            dockerfile: services/orders/Dockerfile
+            dockerfile: Dockerfile
+            port: '3005'
           - service: product-service
             context: projects/boutique-microservices/backend
-            dockerfile: services/product-service/Dockerfile
+            dockerfile: Dockerfile
+            port: '3003'
           - service: user-service
             context: projects/boutique-microservices/backend
-            dockerfile: services/user-service/Dockerfile
+            dockerfile: Dockerfile
+            port: '3006'
           - service: frontend
             context: projects/boutique-microservices/frontend
             dockerfile: Dockerfile
@@ -155,7 +160,7 @@ jobs:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           role-session-name: boutique-ci-${{ github.run_id }}
           aws-region: ${{ env.AWS_REGION }}
 
@@ -167,7 +172,11 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          docker build \
+          ARGS=""
+          if [ -n "${{ matrix.port }}" ]; then
+            ARGS="--build-arg SERVICE=${{ matrix.service }} --build-arg PORT=${{ matrix.port }}"
+          fi
+          docker build $ARGS \
             -f "${{ matrix.context }}/${{ matrix.dockerfile }}" \
             -t "$REGISTRY/${{ matrix.service }}:$IMAGE_TAG" \
             "${{ matrix.context }}"
@@ -212,7 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           for SERVICE in auth gateway orders product-service user-service; do
-            MANIFEST="gitops/k8s/backend/${SERVICE}.yml"
+            MANIFEST="gitops/k8s/backend/${SERVICE}/deployment-patch.yml"
             sed -i -E "s|image: .*/${SERVICE}:.*|image: ${REGISTRY}/${SERVICE}:${IMAGE_TAG}|g" "$MANIFEST"
           done
           sed -i -E "s|image: .*/frontend:.*|image: ${REGISTRY}/frontend:${IMAGE_TAG}|g" \

@@ -1,9 +1,17 @@
 {
   "extends": "../../tsconfig.base.json",
-  // No shared/ here: this service imports nothing from it, and pulling
-  // shared/auth.ts into the compile would require jsonwebtoken deps it does
-  // not have. Add both together if that changes.
-  "compilerOptions": { "outDir": "./dist", "rootDir": "./src" },
-  "include": ["src/**/*"],
+  // rootDir spans the backend root like the other services, so shared/
+  // compiles alongside src/ and the output path matches theirs. Only the
+  // shared files this service imports are listed: shared/auth.ts would
+  // require jsonwebtoken deps this service does not have.
+  "compilerOptions": { "outDir": "./dist", "rootDir": "../.." },
+  "include": [
+    "src/**/*",
+    "../../shared/metrics.ts",
+    "../../shared/db.ts",
+    "../../shared/env.ts",
+    "../../shared/createApp.ts",
+    "../../shared/types.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

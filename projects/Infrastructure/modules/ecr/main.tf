@@ -2,42 +2,17 @@ variable "repositories" {
   type = list(string)
 }
 
-variable "image_tag_mutability" {
-  description = <<-EOT
-    IMMUTABLE prevents an existing tag from being overwritten.
-
-    This matters because CI pushes tags derived from the commit SHA and ArgoCD
-    deploys whatever that tag currently points at. With MUTABLE tags, anyone
-    with ECR push access could replace the image behind an already-reviewed
-    SHA and the cluster would pull it on the next restart — with no Git commit
-    to show for it.
-  EOT
-  type        = string
-  default     = "IMMUTABLE"
-}
-
-variable "force_delete" {
-  description = <<-EOT
-    Allow `terraform destroy` to delete repositories that still contain images.
-    Convenient for a teardown-friendly demo; set to false for anything you
-    would be upset to lose.
-  EOT
-  type        = bool
-  default     = true
-}
-
-variable "untagged_expiry_days" {
-  description = "Delete untagged images after this many days"
-  type        = number
-  default     = 7
-}
-
 resource "aws_ecr_repository" "repos" {
   for_each = toset(var.repositories)
 
-  name                 = each.value
-  force_delete         = var.force_delete
-  image_tag_mutability = var.image_tag_mutability
+  name = each.value
+  # Teardown-friendly demo: allow destroy with images still present.
+  force_delete = true
+  # IMMUTABLE prevents an existing tag from being overwritten. CI pushes tags
+  # derived from the commit SHA and ArgoCD deploys whatever that tag points
+  # at; with MUTABLE tags anyone with push access could swap the image behind
+  # an already-reviewed SHA with no Git commit to show for it.
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
@@ -66,7 +41,7 @@ resource "aws_ecr_lifecycle_policy" "cleanup" {
           tagStatus   = "untagged"
           countType   = "sinceImagePushed"
           countUnit   = "days"
-          countNumber = var.untagged_expiry_days
+          countNumber = 7
         }
         action = { type = "expire" }
       },

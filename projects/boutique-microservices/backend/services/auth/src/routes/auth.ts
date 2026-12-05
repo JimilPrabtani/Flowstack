@@ -19,7 +19,7 @@
 
 import express, { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { query } from '../database/connection';
+import { query } from '../../../../shared/db';
 import { config } from '../config/env';
 import {
   signAccessToken,
@@ -75,7 +75,12 @@ function setRefreshCookie(res: Response, token: string): void {
 }
 
 function clearRefreshCookie(res: Response): void {
-  res.clearCookie(config.cookie.name, { path: '/api/auth' });
+  res.clearCookie(config.cookie.name, {
+    path: '/api/auth',
+    httpOnly: true,
+    secure: config.cookie.secure,
+    sameSite: config.cookie.sameSite,
+  });
 }
 
 /** Record a freshly issued refresh token so it can later be revoked. */

@@ -1,6 +1,6 @@
 import apiClient from './api';
 import { tokenStore } from './tokenStore';
-import { AuthResponse, LoginCredentials, RegisterCredentials, User } from '../types';
+import { AuthResponse, LoginCredentials, RegisterCredentials } from '../types';
 
 /**
  * The refresh token is never handled here — it lives in an httpOnly cookie
@@ -45,10 +45,5 @@ export const authService = {
     } finally {
       tokenStore.clear();
     }
-  },
-
-  getCurrentUser: async (): Promise<User> => {
-    const response = await apiClient.get('/auth/me');
-    return response.data;
   },
 };

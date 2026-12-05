@@ -1,54 +1,23 @@
-import express from 'express';
-import cors from 'cors';
-import helmet from 'helmet';
 import * as dotenv from 'dotenv';
 
 dotenv.config();
 
+import rateLimit from 'express-rate-limit';
 import { config } from './config/env';
 import { orderRoutes } from './routes/orders';
-import { connectDB } from './database/connection';
-import { metricsMiddleware, setupMetrics } from './metrics';
+import { connectDB } from '../../../shared/db';
+import { createServiceApp } from '../../../shared/createApp';
 
-const app = express();
-
-app.set('trust proxy', 1);
-
-app.use(helmet());
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin) return callback(null, true);
-      if (config.cors.allowedOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error(`Origin ${origin} is not allowed by CORS`));
-    },
-    credentials: true,
-  })
-);
-app.use(express.json({ limit: '32kb' }));
-
-setupMetrics(app, { serviceName: 'orders', serviceVersion: '1.0.0' });
-app.use(metricsMiddleware);
-
-app.get('/healthz', (_req, res) => res.json({ status: 'ok' }));
-
-app.use('', orderRoutes);
-
-app.use((_req, res) => {
-  res.status(404).json({ success: false, error: 'Not found' });
-});
-
-app.use(
-  (
-    err: any,
-    _req: express.Request,
-    res: express.Response,
-    _next: express.NextFunction
-  ) => {
-    console.error('[orders] unhandled error:', err);
-    if (res.headersSent) return;
-    res.status(500).json({ success: false, error: 'Internal server error' });
-  }
+const app = createServiceApp(
+  {
+    name: 'orders',
+    allowedOrigins: config.cors.allowedOrigins,
+    jsonLimit: '32kb',
+    middleware: [
+      rateLimit({ windowMs: 15 * 60 * 1000, max: 100, standardHeaders: true, legacyHeaders: false }),
+    ],
+  },
+  orderRoutes
 );
 
 const startServer = async () => {
