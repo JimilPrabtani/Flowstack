@@ -23,7 +23,7 @@
 ---
 
 <p align="center">
-  <img src="./docs/assets/DevSecOps-AI-Architecture.png" alt="Architecture diagram" width="100%" />
+  <img src="./docs/assets/DEVOPS-2.png" alt="Architecture diagram" width="100%" />
 </p>
 
 ---
