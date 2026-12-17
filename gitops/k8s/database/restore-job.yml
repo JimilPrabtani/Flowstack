@@ -13,14 +13,14 @@ spec:
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true
-        runAsUser: 999
-        runAsGroup: 999
+        runAsUser: 70
+        runAsGroup: 70
         seccompProfile:
           type: RuntimeDefault
       automountServiceAccountToken: false
       containers:
         - name: restore
-          image: postgres:15-alpine
+          image: postgres:15.10-alpine
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -38,22 +38,31 @@ spec:
             - -c
             - |
               set -e
-              echo "Waiting for Postgres..."
-              until pg_isready -h boutique-postgres -U "$POSTGRES_USER"; do
+              echo "Waiting for Amazon RDS PostgreSQL at $POSTGRES_HOST..."
+              until pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER"; do
                 sleep 2
               done
 
-              # Single canonical schema, shared with local docker-compose init.
               echo "Creating databases..."
-              psql -h boutique-postgres -U "$POSTGRES_USER" -d postgres -f /dump/10-create-databases.sql
+              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -f /dump/10-create-databases.sql
 
               echo "Applying schema..."
-              psql -h boutique-postgres -U "$POSTGRES_USER" -d postgres -f /dump/20-init-schema.sql
+              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -f /dump/20-init-schema.sql
 
-              echo "Restore completed."
+              echo "RDS schema initialization completed."
           env:
-            # Credentials come from the Secret; the username is no longer
-            # hardcoded as "postgres" in the manifest.
+            - name: PGSSLMODE
+              value: require
+            - name: POSTGRES_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: boutique-secrets
+                  key: POSTGRES_HOST
+            - name: POSTGRES_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: boutique-secrets
+                  key: POSTGRES_PORT
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:

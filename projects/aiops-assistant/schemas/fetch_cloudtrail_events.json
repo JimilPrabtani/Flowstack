@@ -1,0 +1,50 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Fetch CloudTrail Events",
+    "version": "1.0.0",
+    "description": "Look up recent AWS CloudTrail management events for security auditing"
+  },
+  "paths": {
+    "/fetch_cloudtrail_events": {
+      "get": {
+        "summary": "Fetch recent CloudTrail events",
+        "description": "Queries AWS CloudTrail for recent API calls, optionally filtered by event name or username",
+        "operationId": "fetchCloudTrailEvents",
+        "parameters": [
+          {
+            "name": "event_name",
+            "in": "query",
+            "description": "Optional CloudTrail eventName filter (e.g. ConsoleLogin, AttachRolePolicy)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hours_back",
+            "in": "query",
+            "description": "How many hours back to inspect (default 6)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "6"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CloudTrail events retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

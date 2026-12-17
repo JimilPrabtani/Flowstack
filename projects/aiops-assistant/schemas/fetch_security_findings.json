@@ -1,0 +1,51 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Fetch Security Findings",
+    "version": "1.0.0",
+    "description": "Retrieve recent AWS GuardDuty and Security Hub findings for incident triage"
+  },
+  "paths": {
+    "/fetch_security_findings": {
+      "get": {
+        "summary": "Fetch GuardDuty and Security Hub findings",
+        "description": "Returns active HIGH/CRITICAL security findings from Amazon GuardDuty and AWS Security Hub",
+        "operationId": "fetchSecurityFindings",
+        "parameters": [
+          {
+            "name": "min_severity",
+            "in": "query",
+            "description": "Minimum GuardDuty severity (default 4.0) or Security Hub severity",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "4.0"
+            }
+          },
+          {
+            "name": "max_results",
+            "in": "query",
+            "description": "Maximum number of findings to return per service (default 10)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "10"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Security findings retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

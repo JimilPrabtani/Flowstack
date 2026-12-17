@@ -102,10 +102,15 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Restricted: only the ingress controller may reach the frontend.
-    # kubectl port-forward bypasses NetworkPolicy via the kubelet, so it keeps
-    # working without this opening to every pod in every namespace.
+    # Restricted: allow traffic from the public ALB subnets (target-type: ip)
+    # and optional ingress-nginx namespace.
     - from:
+        - ipBlock:
+            cidr: 10.1.1.0/24
+        - ipBlock:
+            cidr: 10.1.2.0/24
+        - ipBlock:
+            cidr: 10.1.3.0/24
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: ingress-nginx
@@ -223,10 +228,14 @@ spec:
         - protocol: TCP
           port: 3003
   egress:
+    # Amazon RDS PostgreSQL runs in the private VPC subnets (10.1.11-13.0/24).
     - to:
-        - podSelector:
-            matchLabels:
-              app: postgres
+        - ipBlock:
+            cidr: 10.1.11.0/24
+        - ipBlock:
+            cidr: 10.1.12.0/24
+        - ipBlock:
+            cidr: 10.1.13.0/24
       ports:
         - protocol: TCP
           port: 5432
@@ -301,10 +310,14 @@ spec:
   policyTypes:
     - Egress
   egress:
+    # Amazon RDS PostgreSQL runs in the private VPC subnets (10.1.11-13.0/24).
     - to:
-        - podSelector:
-            matchLabels:
-              app: postgres
+        - ipBlock:
+            cidr: 10.1.11.0/24
+        - ipBlock:
+            cidr: 10.1.12.0/24
+        - ipBlock:
+            cidr: 10.1.13.0/24
       ports:
         - protocol: TCP
           port: 5432

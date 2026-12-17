@@ -1,307 +1,271 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Container,
   Typography,
   Box,
-  Card,
-  CardContent,
-  CardMedia,
-  Chip,
-  Grid,
-  Paper,
   Button,
-  IconButton,
-  Breadcrumbs,
-  Link,
-  Avatar,
-  Divider,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemIcon,
+  Grid,
+  Alert,
   Accordion,
   AccordionSummary,
   AccordionDetails,
+  Chip,
+  Snackbar,
 } from '@mui/material';
 import {
-  ExpandMore as ExpandMoreIcon,
-  Visibility as ViewIcon,
+  ExpandMore as ExpandIcon,
   Download as DownloadIcon,
-  LocalShipping as ShippingIcon,
-  CheckCircle as DeliveredIcon,
-  Cancel as CancelledIcon,
-  Pending as PendingIcon,
   Reorder as ReorderIcon,
-  Star as StarIcon,
-  ShoppingBag as ShoppingBagIcon,
+  ShoppingBagOutlined as BagIcon,
+  ArrowForward as ArrowIcon,
 } from '@mui/icons-material';
 import { orderService } from '../../services/orderService';
 import { Order } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
+import { useCart } from '../../contexts/CartContext';
+import { storeConfig, formatPrice } from '../../config/store';
+import { palette } from '../../theme';
 import LoadingSkeleton from '../../components/common/LoadingSkeleton';
 
+const statusMeta: Record<string, { label: string; bg: string; color: string }> = {
+  pending: { label: 'Processing', bg: palette.surfaceStrong, color: palette.ink },
+  processing: { label: 'Processing', bg: palette.surfaceStrong, color: palette.ink },
+  shipped: { label: 'Shipped', bg: palette.ink, color: '#ffffff' },
+  delivered: { label: 'Delivered', bg: palette.paper, color: palette.ink },
+  cancelled: { label: 'Cancelled', bg: palette.paper, color: palette.sale },
+};
+
+const esc = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+
+const downloadInvoice = (order: Order) => {
+  const addr = order.shippingAddress ?? ({} as Order['shippingAddress']);
+  const lines = order.items.map(
+    (item) =>
+      `<tr><td>${esc(item.product?.name ?? item.productId)}</td><td>${item.quantity}</td><td>${formatPrice(item.price)}</td><td>${formatPrice(item.price * item.quantity)}</td></tr>`,
+  );
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${order.id}</title>
+<style>body{font-family:Arial,sans-serif;color:#161613;padding:40px;max-width:720px;margin:auto}table{width:100%;border-collapse:collapse;margin:24px 0}td,th{padding:10px;text-align:left}tbody tr:nth-child(even){background:#f4f3ef}h1{font-size:28px}h2{font-size:16px;margin-top:32px}</style></head>
+<body><h1>${storeConfig.name}</h1><p>Invoice for order #${order.id.slice(-8)}<br>Placed ${new Date(order.createdAt).toLocaleDateString()}</p>
+<h2>Ship to</h2><p>${esc(addr.street)}<br>${esc(addr.city)}${addr.state ? `, ${esc(addr.state)}` : ''} ${esc(addr.zipCode)}<br>${esc(addr.country)}</p>
+<table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr>${lines.join('')}
+<tr><td colspan="3"><strong>Order total</strong></td><td><strong>${formatPrice(order.totalAmount)}</strong></td></tr></table>
+<p>Status: ${esc(order.status)}</p></body></html>`;
+  const blob = new Blob([html], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `invoice-${order.id.slice(-8)}.html`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
 const Orders: React.FC = () => {
-  const navigate = useNavigate();
   const { user } = useAuth();
+  const { addItem, openCart } = useCart();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [snackbar, setSnackbar] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const justPlaced = searchParams.get('placed') === '1';
 
   useEffect(() => {
-    const loadOrders = async () => {
+    let cancelled = false;
+    (async () => {
+      if (!user) return;
       try {
-        const userOrders = await orderService.getUserOrders();
-        setOrders(userOrders);
-      } catch (error) {
-        console.error('Error loading orders:', error);
+        const mine = await orderService.getUserOrders();
+        if (!cancelled) setOrders(Array.isArray(mine) ? mine : []);
+      } catch {
+        if (!cancelled) setError('We could not load your orders just now. Please sign in again or try in a moment.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
+    })();
+    return () => {
+      cancelled = true;
     };
-
-    if (user) {
-      loadOrders();
-    }
   }, [user]);
 
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'delivered':
-        return <DeliveredIcon sx={{ fontSize: '0.9rem', color: '#5EEAD4' }} />;
-      case 'shipped':
-        return <ShippingIcon sx={{ fontSize: '0.9rem', color: '#A78BFA' }} />;
-      case 'cancelled':
-        return <CancelledIcon sx={{ fontSize: '0.9rem', color: '#E65F8E' }} />;
-      default:
-        return <PendingIcon sx={{ fontSize: '0.9rem', color: '#FFC24B' }} />;
-    }
+  const dismissPlaced = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('placed');
+    setSearchParams(next, { replace: true });
+  };
+
+  const totals = useMemo(
+    () => ({
+      count: orders.length,
+      spent: orders.reduce((sum, o) => sum + (typeof o.totalAmount === 'string' ? parseFloat(o.totalAmount) : o.totalAmount || 0), 0),
+    }),
+    [orders],
+  );
+
+  const handleReorder = (order: Order) => {
+    order.items.forEach((item) => {
+      if (item.product) addItem(item.product, { quantity: item.quantity });
+    });
+    setSnackbar('Previous order added to your bag');
+    openCart();
   };
 
   if (!user) {
     return (
-      <Container maxWidth="md">
-        <Box sx={{ py: 8, textAlign: 'center' }}>
-          <Typography variant="h3" gutterBottom>
-            Please log in to view your orders
-          </Typography>
-          <Button variant="contained" href="/login" sx={{ borderRadius: '12px' }}>
-            Sign In
-          </Button>
-        </Box>
+      <Container maxWidth="sm" sx={{ py: 9, textAlign: 'center' }}>
+        <Typography variant="h1" component="h1" gutterBottom sx={{ fontSize: '2rem' }}>
+          Sign in to see your orders
+        </Typography>
+        <Button variant="contained" component={RouterLink} to="/login?redirect=%2Forders" size="large">
+          Sign in
+        </Button>
       </Container>
     );
   }
 
   if (loading) {
     return (
-      <Container maxWidth="lg">
-        <Box sx={{ py: 4 }}>
-          <LoadingSkeleton variant="list" count={5} />
-        </Box>
+      <Container maxWidth="lg" sx={{ py: 5 }}>
+        <LoadingSkeleton variant="list" count={3} />
       </Container>
     );
   }
 
   return (
-    <Container maxWidth="lg">
-      <Box sx={{ py: 3 }}>
-        {/* Breadcrumbs */}
-        <Breadcrumbs sx={{ mb: 3, fontSize: '0.85rem' }}>
-          <Link component="button" variant="body2" onClick={() => navigate('/')} sx={{ color: 'rgba(250, 244, 232, 0.6)', textDecoration: 'none' }}>
-            Home
-          </Link>
-          <Link component="button" variant="body2" onClick={() => navigate('/profile')} sx={{ color: 'rgba(250, 244, 232, 0.6)', textDecoration: 'none' }}>
-            Profile
-          </Link>
-          <Typography variant="body2" sx={{ color: '#FAF4E8', fontWeight: 500 }}>
-            Orders
+    <Container maxWidth="lg" sx={{ py: { xs: 3.5, md: 5 } }}>
+      <Typography variant="h1" component="h1" gutterBottom sx={{ fontSize: 'clamp(2.5rem, 6vw, 5rem)', mb: 0.5 }}>
+        My orders
+      </Typography>
+      <Typography variant="body1" color="text.secondary" sx={{ mb: 3.5 }}>
+        {totals.count} {totals.count === 1 ? 'order' : 'orders'} · {formatPrice(totals.spent)} total
+      </Typography>
+
+      {justPlaced && (
+        <Alert severity="success" sx={{ mb: 3 }} onClose={dismissPlaced}>
+          Order placed, thank you. A confirmation is on its way to {user.email}.
+        </Alert>
+      )}
+      {error && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          {error}
+        </Alert>
+      )}
+
+      {orders.length === 0 && !error ? (
+        <Box sx={{ textAlign: 'center', py: { xs: 6, md: 9 } }}>
+          <BagIcon sx={{ fontSize: 52, color: palette.faint, mb: 2 }} />
+          <Typography variant="h2" component="h2" gutterBottom sx={{ fontSize: '1.6rem' }}>
+            No orders yet
           </Typography>
-        </Breadcrumbs>
+          <Typography variant="body1" color="text.secondary" paragraph sx={{ maxWidth: '44ch', mx: 'auto' }}>
+            When you place an order, its tracking, items and invoice will live right here.
+          </Typography>
+          <Button variant="contained" size="large" component={RouterLink} to="/products" endIcon={<ArrowIcon />}>
+            Start shopping
+          </Button>
+        </Box>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          {orders.map((order) => {
+            const meta = statusMeta[order.status] ?? statusMeta.pending;
+            const total = typeof order.totalAmount === 'string' ? parseFloat(order.totalAmount) : order.totalAmount;
+            const deliveryDate = new Date(new Date(order.createdAt).getTime() + 5 * 24 * 60 * 60 * 1000);
+            return (
+              <Box key={order.id} sx={{ border: `1px solid ${palette.line}`, p: { xs: 2, sm: 2.75 } }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
+                  <Box>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                      Order #{order.id.slice(-8)}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Placed{' '}
+                      {new Date(order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
+                      {order.status !== 'cancelled' && order.status !== 'delivered' && (
+                        <> · Estimated delivery {deliveryDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</>
+                      )}
+                    </Typography>
+                  </Box>
+                  <Chip
+                    label={meta.label}
+                    size="small"
+                    sx={{
+                      borderRadius: 2, backgroundColor: meta.bg, color: meta.color, fontWeight: 600,
+                      border: `1px solid ${order.status === 'cancelled' || order.status === 'delivered' ? palette.line : 'transparent'}`,
+                    }}
+                  />
+                </Box>
 
-        <Typography variant="h2" component="h1" gutterBottom sx={{ fontWeight: 700, mb: 0.5 }}>
-          My Orders
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'rgba(250, 244, 232, 0.6)', mb: 3 }}>
-          {orders.length} {orders.length === 1 ? 'order' : 'orders'} placed
-        </Typography>
-
-        {orders.length === 0 ? (
-          <Paper
-            elevation={0}
-            sx={{
-              p: 6,
-              textAlign: 'center',
-              borderRadius: '20px',
-              backgroundColor: 'rgba(28, 21, 40, 0.6)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-            }}
-          >
-            <Avatar sx={{ width: 64, height: 64, mx: 'auto', mb: 2, backgroundColor: 'rgba(255, 255, 255, 0.05)' }}>
-              <ShoppingBagIcon sx={{ fontSize: 32, color: 'rgba(250, 244, 232, 0.5)' }} />
-            </Avatar>
-            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600 }}>
-              You haven't placed any orders yet
-            </Typography>
-            <Typography variant="body2" sx={{ color: 'rgba(250, 244, 232, 0.6)', mb: 3 }}>
-              Start shopping to see your order history here
-            </Typography>
-            <Button
-              variant="contained"
-              size="medium"
-              href="/products"
-              sx={{ px: 3.5, borderRadius: '12px' }}
-            >
-              Start Shopping
-            </Button>
-          </Paper>
-        ) : (
-          <Grid container spacing={2.5}>
-            {orders.map((order) => (
-              <Grid size={{ xs: 12 }} key={order.id}>
-                <Card
+                <Accordion
                   elevation={0}
                   sx={{
-                    borderRadius: '16px',
-                    backgroundColor: 'rgba(28, 21, 40, 0.6)',
-                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    backgroundColor: palette.surface, boxShadow: 'none', mt: 2,
+                    '&:before': { display: 'none' },
+                    '& .MuiAccordionSummary-root': { px: 2, minHeight: 52 },
+                    '& .MuiAccordionDetails-root': { px: 2, pb: 2 },
                   }}
                 >
-                  <CardContent sx={{ p: 2.5 }}>
-                    {/* Order Header */}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                      <Box>
-                        <Typography variant="subtitle1" sx={{ fontWeight: 600, fontSize: '0.98rem' }}>
-                          Order #{order.id.slice(-8)}
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: 'rgba(250, 244, 232, 0.5)' }}>
-                          Placed on {new Date(order.createdAt).toLocaleDateString('en-US', {
-                            year: 'numeric',
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </Typography>
-                      </Box>
-                      
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Chip
-                          icon={getStatusIcon(order.status)}
-                          label={order.status.charAt(0).toUpperCase() + order.status.slice(1)}
-                          size="small"
-                          sx={{
-                            backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                            borderColor: 'rgba(255, 255, 255, 0.1)',
-                            color: '#FAF4E8',
-                            fontSize: '0.75rem',
-                          }}
-                        />
-                        <IconButton size="small" sx={{ color: 'rgba(250, 244, 232, 0.6)' }}>
-                          <ViewIcon sx={{ fontSize: '1.1rem' }} />
-                        </IconButton>
-                      </Box>
-                    </Box>
-
-                    {/* Order Items Accordion */}
-                    <Accordion
-                      sx={{
-                        mb: 2,
-                        backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                        boxShadow: 'none',
-                        borderRadius: '12px !important',
-                        border: '1px solid rgba(255, 255, 255, 0.06)',
-                        '&:before': { display: 'none' },
-                      }}
-                    >
-                      <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ color: 'rgba(250, 244, 232, 0.5)' }} />}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', mr: 1, alignItems: 'center' }}>
-                          <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                            {order.items.length} {order.items.length === 1 ? 'item' : 'items'}
-                          </Typography>
-                          <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#FF5B24' }}>
-                            ${typeof order.totalAmount === 'string' ? parseFloat(order.totalAmount).toFixed(2) : order.totalAmount.toFixed(2)}
-                          </Typography>
-                        </Box>
-                      </AccordionSummary>
-                      <AccordionDetails sx={{ px: 2, pb: 2 }}>
-                        <List disablePadding>
-                          {order.items.map((item, index) => (
-                            <Box key={item.id}>
-                              <ListItem sx={{ px: 0, py: 1 }}>
-                                <ListItemIcon sx={{ minWidth: 50 }}>
-                                  <CardMedia
-                                    component="img"
-                                    sx={{
-                                      width: 42,
-                                      height: 42,
-                                      borderRadius: '8px',
-                                      objectFit: 'cover',
-                                    }}
-                                    image={item.product.imageUrl || '/images/placeholder.svg'}
-                                    alt={item.product.name}
-                                  />
-                                </ListItemIcon>
-                                <ListItemText
-                                  primary={item.product.name}
-                                  secondary={`Qty: ${item.quantity} × $${typeof item.price === 'string' ? parseFloat(item.price).toFixed(2) : item.price.toFixed(2)}`}
-                                  primaryTypographyProps={{ fontSize: '0.85rem', fontWeight: 500, color: '#FAF4E8' }}
-                                  secondaryTypographyProps={{ fontSize: '0.78rem', color: 'rgba(250, 244, 232, 0.5)' }}
-                                />
-                                <Typography variant="body2" sx={{ fontWeight: 600, minWidth: 70, textAlign: 'right' }}>
-                                  ${((typeof item.price === 'string' ? parseFloat(item.price) : item.price) * item.quantity).toFixed(2)}
-                                </Typography>
-                              </ListItem>
-                              {index < order.items.length - 1 && <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />}
-                            </Box>
-                          ))}
-                        </List>
-                      </AccordionDetails>
-                    </Accordion>
-
-                    {/* Order Actions */}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                      <Box sx={{ display: 'flex', gap: 1 }}>
-                        <Button
-                          size="small"
-                          startIcon={<DownloadIcon sx={{ fontSize: '0.85rem' }} />}
-                          variant="outlined"
-                          sx={{ borderRadius: '8px', fontSize: '0.78rem', py: 0.4 }}
-                        >
-                          Invoice
-                        </Button>
-                        {order.status === 'delivered' && (
-                          <Button
-                            size="small"
-                            startIcon={<StarIcon sx={{ fontSize: '0.85rem' }} />}
-                            variant="outlined"
-                            sx={{ borderRadius: '8px', fontSize: '0.78rem', py: 0.4 }}
-                          >
-                            Review
-                          </Button>
-                        )}
-                        {order.status === 'delivered' && (
-                          <Button
-                            size="small"
-                            startIcon={<ReorderIcon sx={{ fontSize: '0.85rem' }} />}
-                            variant="contained"
-                            sx={{ borderRadius: '8px', fontSize: '0.78rem', py: 0.4 }}
-                          >
-                            Reorder
-                          </Button>
-                        )}
-                      </Box>
-                      
-                      <Typography variant="caption" sx={{ color: 'rgba(250, 244, 232, 0.5)' }}>
-                        Est. Delivery: {new Date(
-                          new Date(order.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000
-                        ).toLocaleDateString()}
+                  <AccordionSummary expandIcon={<ExpandIcon />} id={`order-${order.id}-h`} aria-controls={`order-${order.id}-p`}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', pr: 1 }}>
+                      <Typography variant="subtitle2">
+                        {order.items.length} {order.items.length === 1 ? 'item' : 'items'}
+                        {order.shippingAddress?.city ? ` · to ${order.shippingAddress.city}` : ''}
+                      </Typography>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                        {formatPrice(total)}
                       </Typography>
                     </Box>
-                  </CardContent>
-                </Card>
-              </Grid>
-            ))}
-          </Grid>
-        )}
-      </Box>
+                  </AccordionSummary>
+                  <AccordionDetails id={`order-${order.id}-p`}>
+                    <Grid container spacing={2}>
+                      {order.items.map((item) => (
+                        <Grid size={{ xs: 12, sm: 6 }} key={item.id}>
+                          <Box sx={{ display: 'flex', gap: 1.75, alignItems: 'center' }}>
+                            <Box
+                              component="img"
+                              src={item.product?.imageUrl || 'https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=300&q=80'}
+                              alt={item.product?.name ?? 'Ordered item'}
+                              sx={{ width: 52, height: 64, objectFit: 'cover', backgroundColor: palette.paper }}
+                            />
+                            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                              <Typography variant="subtitle2" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.product?.name ?? item.productId}
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Qty {item.quantity} × {formatPrice(item.price)}
+                              </Typography>
+                            </Box>
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              {formatPrice(item.price * item.quantity)}
+                            </Typography>
+                          </Box>
+                        </Grid>
+                      ))}
+                    </Grid>
+                  </AccordionDetails>
+                </Accordion>
+
+                <Box sx={{ display: 'flex', gap: 1.25, mt: 2, flexWrap: 'wrap' }}>
+                  <Button variant="outlined" size="small" startIcon={<DownloadIcon />} onClick={() => downloadInvoice(order)} sx={{ minHeight: 40 }}>
+                    Download invoice
+                  </Button>
+                  {order.status !== 'cancelled' && (
+                    <Button variant="contained" size="small" startIcon={<ReorderIcon />} onClick={() => handleReorder(order)} sx={{ minHeight: 40 }}>
+                      Reorder items
+                    </Button>
+                  )}
+                </Box>
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+
+      <Snackbar open={Boolean(snackbar)} autoHideDuration={3200} onClose={() => setSnackbar('')} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+        <Alert onClose={() => setSnackbar('')} severity="success" sx={{ borderRadius: 2 }}>
+          {snackbar}
+        </Alert>
+      </Snackbar>
     </Container>
   );
 };

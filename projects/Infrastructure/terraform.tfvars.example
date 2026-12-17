@@ -1,22 +1,25 @@
 # =============================================================================
-# Copy to terraform.tfvars and adjust. terraform.tfvars is gitignored because
-# public_access_cidrs contains your home/office IP address.
+# Copy to terraform.tfvars and fill in your values.
+# terraform.tfvars is gitignored so your IP, domain, and secrets never enter Git.
 #
 #   cp terraform.tfvars.example terraform.tfvars
 # =============================================================================
 
-region   = "us-east-1"
+region      = "us-east-1"
+environment = "prod"
+name_prefix = "flowstack"
+
 vpc_name = "EKS-Demo-VPC"
 vpc_cidr = "10.1.0.0/16"
 
-# Public subnets — load balancers and the NAT gateway only.
+# Public subnets — internet-facing ALB load balancers and NAT gateways only.
 subnets = [
   { name = "public-1", cidr_block = "10.1.1.0/24", availability_zone = "us-east-1a" },
   { name = "public-2", cidr_block = "10.1.2.0/24", availability_zone = "us-east-1b" },
   { name = "public-3", cidr_block = "10.1.3.0/24", availability_zone = "us-east-1c" },
 ]
 
-# Private subnets — worker nodes. No public IPs are assigned here.
+# Private subnets — EKS worker nodes and Amazon RDS PostgreSQL (no public IPs).
 private_subnets = [
   { name = "private-1", cidr_block = "10.1.11.0/24", availability_zone = "us-east-1a" },
   { name = "private-2", cidr_block = "10.1.12.0/24", availability_zone = "us-east-1b" },
@@ -29,11 +32,10 @@ node_group_name = "eks-node-group"
 instance_types = ["m7i-flex.large"]
 capacity_type  = "ON_DEMAND"
 
-desired_size = 1
+desired_size = 2
 min_size     = 1
-max_size     = 2
-
-disk_size = 30
+max_size     = 4
+disk_size    = 30
 
 repositories = [
   "frontend",
@@ -44,19 +46,57 @@ repositories = [
   "user-service",
 ]
 
-# ---------------------------------------------------------------------------
-# SECURITY — you MUST set this. Terraform will reject 0.0.0.0/0.
-#
-#   curl -s https://checkip.amazonaws.com
-# ---------------------------------------------------------------------------
-public_access_cidrs = ["REPLACE_WITH_YOUR_IP/32"]
+# -----------------------------------------------------------------------------
+# REQUIRED — Identity & Access (leave empty here; fill in terraform.tfvars)
+# Find your IP: curl -s https://checkip.amazonaws.com
+# -----------------------------------------------------------------------------
+public_access_cidrs        = [] # Example: ["203.0.113.42/32"]
+readonly_auditor_role_arns = [] # Optional IAM/SSO role ARNs for view-only EKS access
 
 endpoint_public_access    = true
 enable_secrets_encryption = true
 argocd_server_insecure    = false
 
-# Cost controls. Setting enable_nat_gateway = false saves ~$32/month but
-# private nodes then cannot pull images without VPC endpoints.
-enable_nat_gateway = true
-single_nat_gateway = true
-enable_flow_logs   = true
+# -----------------------------------------------------------------------------
+# REQUIRED — Amazon RDS PostgreSQL & JWT Secrets (leave empty here)
+# Generate strong secrets: openssl rand -base64 48
+# -----------------------------------------------------------------------------
+db_name                = "postgres"
+db_username            = "" # Example: "boutique_app"
+db_password            = "" # Min 16 characters
+db_instance_class      = "db.t4g.micro"
+db_allocated_storage   = 20
+db_multi_az            = true
+db_deletion_protection = false # Set true for live production stores
+
+jwt_access_secret  = "" # Min 32 characters
+jwt_refresh_secret = "" # Min 32 characters (must differ from jwt_access_secret)
+
+# -----------------------------------------------------------------------------
+# Public Storefront Edge (Domain + HTTPS ACM Certificate + AWS WAF)
+# -----------------------------------------------------------------------------
+domain_name         = "" # Example: "shop.yourdomain.com"
+acm_certificate_arn = "" # Leave empty if domain_name should request a new ACM cert
+route53_zone_id     = "" # Optional: Route 53 Hosted Zone ID for auto DNS validation
+waf_rate_limit      = 2000
+
+# -----------------------------------------------------------------------------
+# Security Monitoring & Detection Services (all paid services enabled)
+# -----------------------------------------------------------------------------
+security_alert_email         = "" # Example: "security@yourdomain.com"
+log_retention_days           = 365
+enable_guardduty             = true
+enable_guardduty_eks_runtime = true
+enable_security_hub          = true
+enable_aws_config            = true
+enable_inspector             = true
+enable_detective             = true
+enable_access_analyzer       = true
+enable_aws_backup            = true
+
+# Network security & resilience
+enable_nat_gateway   = true
+single_nat_gateway   = false # One NAT per AZ for production resilience
+enable_flow_logs     = true
+enable_vpc_endpoints = true
+enable_dns_security  = true

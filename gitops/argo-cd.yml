@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: 'https://github.com/JimilPrabtani/Flowstack.git'
+    repoURL: 'https://github.com/<YOUR_GITHUB_USER>/<YOUR_REPO>.git'
     targetRevision: main
     path: gitops
   destination:

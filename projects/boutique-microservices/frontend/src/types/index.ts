@@ -1,3 +1,8 @@
+export interface ProductColor {
+  name: string;
+  hex: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -16,6 +21,20 @@ export interface Product {
   createdAt?: string;
   updatedAt?: string;
   images?: ProductImage[];
+  /** Clothing sizes offered for this product, e.g. ['XS','S','M','L']. */
+  sizes?: string[];
+  colors?: ProductColor[];
+  /** Fabric / care notes shown on the product page. */
+  fabric?: string;
+  care?: string;
+}
+
+/** A product in the bag, with the chosen variant. Keyed by cartKey. */
+export interface CartItem extends Product {
+  quantity: number;
+  cartKey: string;
+  selectedSize?: string;
+  selectedColor?: string;
 }
 
 export interface ProductImage {
@@ -64,9 +83,9 @@ export interface Address {
 
 export interface AuthResponse {
   user: User;
-  /** Short-lived access token. Held in memory only — never persisted. */
+  /** Short-lived access token. Held in memory only, never persisted. */
   token: string;
-  /** e.g. "15m" — informational, so the UI can pre-emptively refresh. */
+  /** e.g. "15m", informational, so the UI can pre-emptively refresh. */
   expiresIn?: string;
   // NOTE: there is deliberately no refreshToken field. The refresh token is
   // delivered as an httpOnly cookie that JavaScript cannot read, so an XSS

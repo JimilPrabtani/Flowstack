@@ -33,7 +33,7 @@ const authReducer = (state: AuthState, action: AuthAction): AuthState => {
       return { user: action.payload, isAuthenticated: true, loading: false, error: null };
     case 'AUTH_FAILURE':
       return { user: null, isAuthenticated: false, loading: false, error: action.payload };
-    // Not an error — simply nobody is logged in yet.
+    // Not an error, simply nobody is logged in yet.
     case 'AUTH_ANONYMOUS':
       return { user: null, isAuthenticated: false, loading: false, error: null };
     case 'LOGOUT':
@@ -67,7 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    *
    * The old version read a token out of localStorage. Now nothing is persisted
    * client-side: if the cookie is missing or expired the user is simply
-   * anonymous, and the server decides — not the browser.
+   * anonymous, and the server decides, not the browser.
    */
   useEffect(() => {
     let cancelled = false;

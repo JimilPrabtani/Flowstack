@@ -1,6 +1,8 @@
+import fs from 'fs';
 import { Pool } from 'pg';
 
 let pool: Pool;
+const RDS_CA_PATH = '/etc/ssl/certs/rds-global-bundle.pem';
 
 export const connectDB = async (): Promise<void> => {
   try {
@@ -11,11 +13,21 @@ export const connectDB = async (): Promise<void> => {
     if (!databaseUrl) {
       throw new Error('[config] DATABASE_URL is required. Refusing to fall back to default credentials.');
     }
+
+    const useSsl = databaseUrl.includes('sslmode=require') || databaseUrl.includes('sslmode=verify-full');
+    const ssl = useSsl
+      ? {
+          rejectUnauthorized: true,
+          ...(fs.existsSync(RDS_CA_PATH) ? { ca: fs.readFileSync(RDS_CA_PATH, 'utf8') } : {}),
+        }
+      : undefined;
+
     pool = new Pool({
       connectionString: databaseUrl,
+      ssl,
       max: 20,
       idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 2000,
+      connectionTimeoutMillis: 5000,
     });
 
     await pool.query('SELECT NOW()');

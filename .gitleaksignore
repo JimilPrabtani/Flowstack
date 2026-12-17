@@ -1,0 +1,2 @@
+# False-positive ECR image commit-SHA tag in historical commit 1fedd8a (replaced with :bootstrap).
+1fedd8a8565aaf149c29aa2d54f77d7a61184102:gitops/k8s/backend/auth/deployment-patch.yml:generic-api-key:19

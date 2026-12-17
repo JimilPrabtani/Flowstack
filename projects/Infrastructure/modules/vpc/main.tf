@@ -1,14 +1,5 @@
 # =============================================================================
-# VPC
-#
-# BEFORE: three PUBLIC subnets with map_public_ip_on_launch = true, a single
-# route table pointing at the internet gateway, and no security groups. Every
-# worker node — running Postgres with customer data on an attached EBS volume —
-# received a routable public IP address.
-#
-# AFTER: public subnets for load balancers only; worker nodes live in private
-# subnets and reach the internet through a NAT gateway. Flow logs record
-# traffic for incident investigation.
+# VPC — Multi-tier network with Flow Logs, VPC Endpoints, and DNS Firewall
 # =============================================================================
 
 resource "aws_vpc" "vpc" {
@@ -30,7 +21,7 @@ resource "aws_internet_gateway" "igw" {
 }
 
 # -----------------------------------------------------------------------------
-# Public subnets — internet-facing load balancers and the NAT gateway
+# Public subnets — internet-facing ALB load balancers and NAT gateways ONLY
 # -----------------------------------------------------------------------------
 resource "aws_subnet" "public" {
   count = length(var.subnet_cidrs)
@@ -39,8 +30,8 @@ resource "aws_subnet" "public" {
   cidr_block        = var.subnet_cidrs[count.index]
   availability_zone = var.availability_zones[count.index]
 
-  # Load balancers need public IPs; nothing else is placed here.
-  map_public_ip_on_launch = true
+  # Do not auto-assign public IPs to instances launched here; ALBs allocate ENIs explicitly.
+  map_public_ip_on_launch = false
 
   tags = {
     Name                                        = "${var.vpc_name}-public-${count.index + 1}"
@@ -50,7 +41,7 @@ resource "aws_subnet" "public" {
 }
 
 # -----------------------------------------------------------------------------
-# Private subnets — worker nodes
+# Private subnets — EKS worker nodes and RDS PostgreSQL (no public IPs)
 # -----------------------------------------------------------------------------
 resource "aws_subnet" "private" {
   count = length(var.private_subnet_cidrs)
@@ -59,7 +50,6 @@ resource "aws_subnet" "private" {
   cidr_block        = var.private_subnet_cidrs[count.index]
   availability_zone = var.availability_zones[count.index]
 
-  # The whole point: no public IP on any node.
   map_public_ip_on_launch = false
 
   tags = {
@@ -71,14 +61,22 @@ resource "aws_subnet" "private" {
 
 # -----------------------------------------------------------------------------
 # NAT gateway — outbound internet for private subnets
-#
-# COST WARNING: a NAT gateway is roughly $32/month plus data processing charges,
-# and it is the single most expensive component of this stack when idle.
-# `single_nat_gateway = true` (the default) uses one NAT for all AZs to keep the
-# bill down; set it to false for production-grade AZ redundancy.
 # -----------------------------------------------------------------------------
 locals {
   nat_count = var.enable_nat_gateway ? (var.single_nat_gateway ? 1 : length(aws_subnet.private)) : 0
+
+  interface_endpoints = var.enable_vpc_endpoints ? toset([
+    "ecr.api",
+    "ecr.dkr",
+    "sts",
+    "logs",
+    "secretsmanager",
+    "ssm",
+    "ssmmessages",
+    "ec2messages",
+    "kms",
+    "monitoring",
+  ]) : toset([])
 }
 
 resource "aws_eip" "nat" {
@@ -154,16 +152,65 @@ resource "aws_route_table_association" "private" {
 }
 
 # -----------------------------------------------------------------------------
-# VPC Flow Logs
-#
-# Without these there is no record of network activity, which makes any
-# incident investigation guesswork.
+# VPC Endpoints — keep AWS API, ECR, Secrets Manager, and SSM traffic inside AWS
+# -----------------------------------------------------------------------------
+resource "aws_vpc_endpoint" "s3" {
+  count = var.enable_vpc_endpoints ? 1 : 0
+
+  vpc_id            = aws_vpc.vpc.id
+  service_name      = "com.amazonaws.${var.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = concat([aws_route_table.public.id], aws_route_table.private[*].id)
+
+  tags = {
+    Name = "${var.vpc_name}-s3-endpoint"
+  }
+}
+
+resource "aws_security_group" "vpc_endpoints" {
+  count = var.enable_vpc_endpoints ? 1 : 0
+
+  name        = "${var.vpc_name}-vpce-sg"
+  description = "Allow HTTPS from inside the VPC to AWS Interface VPC Endpoints"
+  vpc_id      = aws_vpc.vpc.id
+
+  ingress {
+    description = "HTTPS from VPC CIDR"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = [var.cidr_block]
+  }
+
+  tags = {
+    Name = "${var.vpc_name}-vpce-sg"
+  }
+}
+
+resource "aws_vpc_endpoint" "interface" {
+  for_each = local.interface_endpoints
+
+  vpc_id              = aws_vpc.vpc.id
+  service_name        = "com.amazonaws.${var.region}.${each.value}"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = aws_subnet.private[*].id
+  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
+  private_dns_enabled = true
+
+  tags = {
+    Name = "${var.vpc_name}-${replace(each.value, ".", "-")}-endpoint"
+  }
+}
+
+# -----------------------------------------------------------------------------
+# VPC Flow Logs (KMS encrypted)
 # -----------------------------------------------------------------------------
 resource "aws_cloudwatch_log_group" "flow_logs" {
   count = var.enable_flow_logs ? 1 : 0
 
   name              = "/aws/vpc/${var.vpc_name}/flow-logs"
-  retention_in_days = 30
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.cloudwatch_kms_key_arn
 }
 
 data "aws_iam_policy_document" "flow_logs_assume" {
@@ -195,7 +242,6 @@ data "aws_iam_policy_document" "flow_logs" {
       "logs:DescribeLogGroups",
       "logs:DescribeLogStreams",
     ]
-    # Scoped to this log group rather than "*".
     resources = ["${aws_cloudwatch_log_group.flow_logs[0].arn}:*"]
   }
 }
@@ -218,16 +264,84 @@ resource "aws_flow_log" "vpc" {
 }
 
 # -----------------------------------------------------------------------------
+# Route 53 Resolver DNS Query Logging & DNS Firewall
+# -----------------------------------------------------------------------------
+resource "aws_cloudwatch_log_group" "dns_logs" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name              = "/aws/vpc/${var.vpc_name}/dns-query-logs"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.cloudwatch_kms_key_arn
+}
+
+resource "aws_route53_resolver_query_log_config" "dns" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name            = "${var.vpc_name}-dns-query-logs"
+  destination_arn = aws_cloudwatch_log_group.dns_logs[0].arn
+}
+
+resource "aws_route53_resolver_query_log_config_association" "dns" {
+  count = var.enable_dns_security ? 1 : 0
+
+  resolver_query_log_config_id = aws_route53_resolver_query_log_config.dns[0].id
+  resource_id                  = aws_vpc.vpc.id
+}
+
+resource "aws_route53_resolver_firewall_domain_list" "custom_blocklist" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name = "${var.vpc_name}-custom-blocklist"
+  domains = [
+    "pool.minexmr.com.",
+    "xmr.pool.minergate.com.",
+    "coinhive.com.",
+  ]
+}
+
+resource "aws_route53_resolver_firewall_rule_group" "dns" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name = "${var.vpc_name}-dns-firewall"
+}
+
+resource "aws_route53_resolver_firewall_rule" "block_custom" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name                    = "block-custom-threat-domains"
+  action                  = "BLOCK"
+  block_response          = "NODATA"
+  firewall_domain_list_id = aws_route53_resolver_firewall_domain_list.custom_blocklist[0].id
+  firewall_rule_group_id  = aws_route53_resolver_firewall_rule_group.dns[0].id
+  priority                = 100
+}
+
+resource "aws_route53_resolver_firewall_rule" "block_managed" {
+  count = var.enable_dns_security && var.dns_firewall_managed_domain_list_id != "" ? 1 : 0
+
+  name                    = "block-aws-managed-domains"
+  action                  = "BLOCK"
+  block_response          = "NODATA"
+  firewall_domain_list_id = var.dns_firewall_managed_domain_list_id
+  firewall_rule_group_id  = aws_route53_resolver_firewall_rule_group.dns[0].id
+  priority                = 200
+}
+
+resource "aws_route53_resolver_firewall_rule_group_association" "dns" {
+  count = var.enable_dns_security ? 1 : 0
+
+  name                   = "${var.vpc_name}-dns-firewall-assoc"
+  firewall_rule_group_id = aws_route53_resolver_firewall_rule_group.dns[0].id
+  priority               = 101
+  vpc_id                 = aws_vpc.vpc.id
+}
+
+# -----------------------------------------------------------------------------
 # Default security group lockdown
-#
-# AWS creates a default SG allowing all traffic between attached resources.
-# Anything that forgets to specify a security group silently lands here, so
-# it is explicitly emptied.
 # -----------------------------------------------------------------------------
 resource "aws_default_security_group" "default" {
   vpc_id = aws_vpc.vpc.id
 
-  # No ingress and no egress rules — deliberately empty.
   tags = {
     Name = "${var.vpc_name}-default-DO-NOT-USE"
   }

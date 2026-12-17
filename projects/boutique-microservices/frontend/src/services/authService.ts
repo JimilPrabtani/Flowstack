@@ -3,7 +3,7 @@ import { tokenStore } from './tokenStore';
 import { AuthResponse, LoginCredentials, RegisterCredentials } from '../types';
 
 /**
- * The refresh token is never handled here — it lives in an httpOnly cookie
+ * The refresh token is never handled here, it lives in an httpOnly cookie
  * that JavaScript cannot read. Only the short-lived access token passes
  * through this module, and it goes into memory, not localStorage.
  */

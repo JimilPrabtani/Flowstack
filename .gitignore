@@ -52,6 +52,9 @@ yarn-error.log*
 # Node
 node_modules/
 
+# Design inspector working files (screenshots and reports)
+.taste-skill/
+
 # Compiled output — was previously committed, which meant stale JS containing
 # the old vulnerable auth logic shipped alongside the fixed TypeScript source.
 dist/

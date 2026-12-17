@@ -41,7 +41,7 @@ export const config = {
     return v;
   })(),
 
-  // Explicit allowlist. `cors()` with no arguments emits
+  // Explicit allowlist. Open CORS middleware with no arguments emits
   // `Access-Control-Allow-Origin: *`, which cannot be used with credentials
   // and lets any site call the API from a victim's browser.
   cors: {

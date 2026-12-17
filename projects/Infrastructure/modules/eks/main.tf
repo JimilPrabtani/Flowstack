@@ -16,12 +16,25 @@ data "aws_caller_identity" "current" {}
 #
 # Without this, Secret values sit base64-encoded (NOT encrypted) in etcd.
 # -----------------------------------------------------------------------------
-resource "aws_kms_key" "eks" {
-  count = var.enable_secrets_encryption ? 1 : 0
+data "aws_iam_policy_document" "eks_kms" {
+  statement {
+    sid       = "EnableAccountRootAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
 
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+}
+
+resource "aws_kms_key" "eks" {
   description             = "EKS secrets envelope encryption for ${var.cluster_name}"
   enable_key_rotation     = true
   deletion_window_in_days = 10
+  policy                  = data.aws_iam_policy_document.eks_kms.json
 
   tags = {
     Name = "${var.cluster_name}-secrets-key"
@@ -29,10 +42,8 @@ resource "aws_kms_key" "eks" {
 }
 
 resource "aws_kms_alias" "eks" {
-  count = var.enable_secrets_encryption ? 1 : 0
-
   name          = "alias/${var.cluster_name}-secrets"
-  target_key_id = aws_kms_key.eks[0].key_id
+  target_key_id = aws_kms_key.eks.key_id
 }
 
 # -----------------------------------------------------------------------------
@@ -62,6 +73,8 @@ resource "aws_iam_role_policy_attachment" "cluster_policy" {
 # Cluster
 # -----------------------------------------------------------------------------
 resource "aws_eks_cluster" "eks" {
+  #checkov:skip=CKV_AWS_39:Public API access is restricted via public_access_cidrs allowlist for kubectl & Terraform Helm provider; disable once VPN/bastion is configured.
+  #checkov:skip=CKV_AWS_38:public_access_cidrs variable validation explicitly rejects 0.0.0.0/0 and empty lists.
   name     = var.cluster_name
   role_arn = aws_iam_role.eks_cluster_role.arn
   version  = "1.34"
@@ -92,14 +105,11 @@ resource "aws_eks_cluster" "eks" {
   # Previously none of these were enabled.
   enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 
-  dynamic "encryption_config" {
-    for_each = var.enable_secrets_encryption ? [1] : []
-    content {
-      provider {
-        key_arn = aws_kms_key.eks[0].arn
-      }
-      resources = ["secrets"]
+  encryption_config {
+    provider {
+      key_arn = aws_kms_key.eks.arn
     }
+    resources = ["secrets"]
   }
 
   depends_on = [
@@ -108,11 +118,11 @@ resource "aws_eks_cluster" "eks" {
   ]
 }
 
-# Create the log group ahead of the cluster so retention is bounded; EKS
-# otherwise creates it with "never expire".
+# Create the log group ahead of the cluster so retention and KMS encryption are enforced.
 resource "aws_cloudwatch_log_group" "cluster" {
   name              = "/aws/eks/${var.cluster_name}/cluster"
-  retention_in_days = 30
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.cloudwatch_kms_key_arn
 }
 
 # -----------------------------------------------------------------------------
@@ -171,15 +181,25 @@ resource "aws_security_group_rule" "nodes_from_cluster_https" {
   description              = "Control plane to webhooks/extension API servers"
 }
 
-# Nodes need outbound access for ECR pulls and AWS APIs (via NAT).
+# Nodes need outbound HTTPS (443) for external registries/APIs; AWS APIs use VPC endpoints.
 resource "aws_security_group_rule" "nodes_egress" {
+  type              = "egress"
+  security_group_id = aws_security_group.nodes.id
+  protocol          = "tcp"
+  from_port         = 443
+  to_port           = 443
+  cidr_blocks       = ["0.0.0.0/0"]
+  description       = "Outbound HTTPS to image registries and external endpoints"
+}
+
+resource "aws_security_group_rule" "nodes_egress_vpc" {
   type              = "egress"
   security_group_id = aws_security_group.nodes.id
   protocol          = "-1"
   from_port         = 0
   to_port           = 0
-  cidr_blocks       = ["0.0.0.0/0"]
-  description       = "Outbound to AWS APIs and image registries"
+  cidr_blocks       = [var.vpc_cidr]
+  description       = "Internal VPC egress (RDS, CoreDNS, VPC endpoints, intra-cluster)"
 }
 
 # Control plane -> nodes.
@@ -419,4 +439,203 @@ resource "aws_eks_addon" "vpc_cni" {
   })
 
   depends_on = [aws_eks_node_group.node_group]
+}
+
+# -----------------------------------------------------------------------------
+# Amazon CloudWatch Observability addon via IRSA (pod logs -> CloudWatch)
+# -----------------------------------------------------------------------------
+data "aws_iam_policy_document" "cw_observability_assume" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.eks.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${replace(aws_eks_cluster.eks.identity[0].oidc[0].issuer, "https://", "")}:sub"
+      values   = ["system:serviceaccount:amazon-cloudwatch:cloudwatch-agent"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${replace(aws_eks_cluster.eks.identity[0].oidc[0].issuer, "https://", "")}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "cw_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  name               = "${var.cluster_name}-cw-observability-irsa"
+  assume_role_policy = data.aws_iam_policy_document.cw_observability_assume[0].json
+}
+
+resource "aws_iam_role_policy_attachment" "cw_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  role       = aws_iam_role.cw_observability[0].name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
+resource "aws_eks_addon" "cloudwatch_observability" {
+  count = var.enable_cloudwatch_observability ? 1 : 0
+
+  cluster_name             = aws_eks_cluster.eks.name
+  addon_name               = "amazon-cloudwatch-observability"
+  service_account_role_arn = aws_iam_role.cw_observability[0].arn
+
+  depends_on = [
+    aws_iam_role_policy_attachment.cw_observability,
+    aws_eks_node_group.node_group,
+  ]
+}
+
+# -----------------------------------------------------------------------------
+# AWS Load Balancer Controller IRSA Role (for public ALB + WAF + ACM TLS)
+# -----------------------------------------------------------------------------
+data "aws_iam_policy_document" "alb_controller_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.eks.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${replace(aws_eks_cluster.eks.identity[0].oidc[0].issuer, "https://", "")}:sub"
+      values   = ["system:serviceaccount:kube-system:aws-load-balancer-controller"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${replace(aws_eks_cluster.eks.identity[0].oidc[0].issuer, "https://", "")}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "alb_controller" {
+  name               = "${var.cluster_name}-alb-controller-irsa"
+  assume_role_policy = data.aws_iam_policy_document.alb_controller_assume.json
+}
+
+data "aws_iam_policy_document" "alb_controller" {
+  statement {
+    sid    = "ReadOnlyDiscovery"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeAccountAttributes",
+      "ec2:DescribeAddresses",
+      "ec2:DescribeAvailabilityZones",
+      "ec2:DescribeInternetGateways",
+      "ec2:DescribeVpcs",
+      "ec2:DescribeVpcPeeringConnections",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeInstances",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeTags",
+      "ec2:DescribeCoipPools",
+      "ec2:GetCoipPoolUsage",
+      "ec2:GetSecurityGroupsForVpc",
+      "elasticloadbalancing:DescribeLoadBalancers",
+      "elasticloadbalancing:DescribeLoadBalancerAttributes",
+      "elasticloadbalancing:DescribeListeners",
+      "elasticloadbalancing:DescribeListenerCertificates",
+      "elasticloadbalancing:DescribeListenerAttributes",
+      "elasticloadbalancing:DescribeSSLPolicies",
+      "elasticloadbalancing:DescribeRules",
+      "elasticloadbalancing:DescribeTargetGroups",
+      "elasticloadbalancing:DescribeTargetGroupAttributes",
+      "elasticloadbalancing:DescribeTargetHealth",
+      "elasticloadbalancing:DescribeTags",
+      "elasticloadbalancing:DescribeTrustStores",
+      "acm:ListCertificates",
+      "acm:DescribeCertificate",
+      "wafv2:GetWebACL",
+      "wafv2:GetWebACLForResource",
+      "shield:GetSubscriptionState",
+      "shield:DescribeProtection",
+      "shield:ListProtections",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole",
+    ]
+    resources = [
+      "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:AWSServiceName"
+      values   = ["elasticloadbalancing.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "ManageALBResources"
+    effect = "Allow"
+    actions = [
+      "ec2:AuthorizeSecurityGroupIngress",
+      "ec2:RevokeSecurityGroupIngress",
+      "ec2:CreateSecurityGroup",
+      "ec2:DeleteSecurityGroup",
+      "ec2:CreateTags",
+      "ec2:DeleteTags",
+      "elasticloadbalancing:CreateLoadBalancer",
+      "elasticloadbalancing:DeleteLoadBalancer",
+      "elasticloadbalancing:ModifyLoadBalancerAttributes",
+      "elasticloadbalancing:CreateListener",
+      "elasticloadbalancing:DeleteListener",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:ModifyListenerAttributes",
+      "elasticloadbalancing:AddListenerCertificates",
+      "elasticloadbalancing:RemoveListenerCertificates",
+      "elasticloadbalancing:CreateRule",
+      "elasticloadbalancing:DeleteRule",
+      "elasticloadbalancing:ModifyRule",
+      "elasticloadbalancing:SetRulePriorities",
+      "elasticloadbalancing:CreateTargetGroup",
+      "elasticloadbalancing:DeleteTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroupAttributes",
+      "elasticloadbalancing:RegisterTargets",
+      "elasticloadbalancing:DeregisterTargets",
+      "elasticloadbalancing:SetIpAddressType",
+      "elasticloadbalancing:SetSecurityGroups",
+      "elasticloadbalancing:SetSubnets",
+      "elasticloadbalancing:AddTags",
+      "elasticloadbalancing:RemoveTags",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+    ]
+    resources = [
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:security-group/*",
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:vpc/*",
+      "arn:aws:elasticloadbalancing:${var.region}:${data.aws_caller_identity.current.account_id}:loadbalancer/*",
+      "arn:aws:elasticloadbalancing:${var.region}:${data.aws_caller_identity.current.account_id}:listener/*",
+      "arn:aws:elasticloadbalancing:${var.region}:${data.aws_caller_identity.current.account_id}:listener-rule/*",
+      "arn:aws:elasticloadbalancing:${var.region}:${data.aws_caller_identity.current.account_id}:targetgroup/*",
+      "arn:aws:wafv2:${var.region}:${data.aws_caller_identity.current.account_id}:regional/webacl/*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "alb_controller" {
+  name   = "${var.cluster_name}-alb-controller-policy"
+  role   = aws_iam_role.alb_controller.id
+  policy = data.aws_iam_policy_document.alb_controller.json
 }

@@ -4,7 +4,7 @@ import { tokenStore } from './tokenStore';
 // Relative by default so the browser talks to the same origin nginx serves,
 // which proxies /api to the gateway. That keeps cookies same-site and means
 // no CORS preflight in production.
-const API_BASE_URL = process.env.REACT_APP_API_URL || '/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -72,7 +72,7 @@ apiClient.interceptors.response.use(
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
-      // Never try to refresh a failed refresh — that is an infinite loop.
+      // Never try to refresh a failed refresh, that is an infinite loop.
       !originalRequest.url?.includes('/auth/refresh')
     ) {
       originalRequest._retry = true;

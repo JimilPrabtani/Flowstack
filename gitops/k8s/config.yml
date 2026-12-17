@@ -1,8 +1,8 @@
 # Non-secret shared configuration.
 #
 # Anything in here is world-readable to anyone with `get configmap` in the
-# namespace, so it must contain NO credentials. Secrets live in the
-# boutique-secrets Secret, created by ./scripts/bootstrap-secrets.sh.
+# namespace, so it must contain NO credentials. Secrets are synced from AWS
+# Secrets Manager into the `boutique-secrets` Secret by External Secrets Operator.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -21,13 +21,12 @@ data:
   JWT_ACCESS_TTL: "15m"
   JWT_REFRESH_TTL: "7d"
 
-  # CORS allowlist. Replace with your real origin before exposing publicly;
-  # this must never be "*" now that the API uses credentialed requests.
-  CORS_ALLOWED_ORIGINS: "http://localhost:3000"
+  # CORS allowlist. Replace <YOUR_STORE_DOMAIN> with your real HTTPS domain
+  # before deploying publicly (never use "*").
+  CORS_ALLOWED_ORIGINS: "https://<YOUR_STORE_DOMAIN>"
 
-  # Cookies are only marked Secure when the site is actually served over TLS.
-  # Set to "true" once you terminate HTTPS at an ingress/load balancer.
-  COOKIE_SECURE: "false"
+  # Public storefront is served over HTTPS via ACM + ALB, so Secure cookies are enabled.
+  COOKIE_SECURE: "true"
   COOKIE_SAMESITE: "lax"
 
   BCRYPT_ROUNDS: "12"

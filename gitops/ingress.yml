@@ -1,0 +1,38 @@
+# =============================================================================
+# Public Storefront Ingress — AWS Application Load Balancer + ACM TLS + WAFv2
+#
+# BEFORE APPLYING:
+#   Replace the 3 placeholders below using values from `terraform output`:
+#     - <YOUR_ACM_CERTIFICATE_ARN>  -> terraform output -raw acm_certificate_arn
+#     - <YOUR_WAF_ACL_ARN>          -> terraform output -raw waf_acl_arn
+#     - <YOUR_STORE_DOMAIN>         -> your storefront domain (e.g. shop.example.com)
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boutique-storefront
+  namespace: boutique
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/certificate-arn: "<YOUR_ACM_CERTIFICATE_ARN>"
+    alb.ingress.kubernetes.io/wafv2-acl-arn: "<YOUR_WAF_ACL_ARN>"
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/success-codes: "200"
+spec:
+  ingressClassName: alb
+  rules:
+    - host: "<YOUR_STORE_DOMAIN>"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 3000

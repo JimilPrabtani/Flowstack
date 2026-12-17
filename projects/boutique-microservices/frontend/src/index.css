@@ -1,13 +1,189 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/*
+ * Atelier Editorial Store — Global Choreography & Motion Tokens
+ */
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  scroll-padding-top: 108px;
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+#root {
+  overflow-x: clip;
+  max-width: 100vw;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Optical-glass sticky navigation bar */
+.glass-header {
+  background-color: rgba(250, 250, 249, 0.82);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border-bottom: 1px solid rgba(28, 25, 23, 0.08);
+  transition: background-color 280ms ease, border-color 280ms ease, box-shadow 280ms ease;
+}
+
+.glass-header.is-scrolled {
+  background-color: rgba(250, 250, 249, 0.94);
+  border-bottom-color: rgba(28, 25, 23, 0.14);
+  box-shadow: 0 8px 30px rgba(28, 25, 23, 0.05);
+}
+
+/* Page-enter reveal (used by the Reveal component) */
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition:
+    opacity 680ms ease,
+    transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Signature move: hero photographs crossfade with slow Ken Burns drift */
+.hero-crossfade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1500ms ease;
+  animation: hero-drift 22s ease-in-out infinite alternate;
+}
+
+.hero-crossfade.is-active {
+  opacity: 1;
+}
+
+@keyframes hero-drift {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.07);
+  }
+}
+
+/* Product & editorial card media zoom + hover action reveal */
+.product-media img {
+  transition: transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.product-media:hover img {
+  transform: scale(1.05);
+}
+
+.product-media:active img {
+  transform: scale(0.985);
+}
+
+.product-card-actions {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.product-media:hover .product-card-actions,
+.product-media:focus-within .product-card-actions {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (hover: none) {
+  .product-card-actions {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Kinetic editorial marquee strip */
+.atelier-marquee {
+  overflow: hidden;
+  user-select: none;
+  border-top: 1px solid #d6d3d1;
+  border-bottom: 1px solid #d6d3d1;
+  background-color: #f2f0ec;
+}
+
+.atelier-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: atelier-scroll 34s linear infinite;
+}
+
+.atelier-marquee:hover .atelier-marquee-track {
+  animation-play-state: paused;
+}
+
+@keyframes atelier-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Thin, quiet scrollbar for drawers and rails */
+.slim-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.slim-scroll::-webkit-scrollbar-thumb {
+  background-color: #c6c1b8;
+}
+
+.slim-scroll::-webkit-scrollbar-track {
+  background-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .hero-crossfade,
+  .atelier-marquee-track {
+    animation: none;
+    transition: none;
+  }
+
+  .product-media img,
+  .product-media:hover img,
+  .product-media:active img {
+    transform: none;
+    transition: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

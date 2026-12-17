@@ -3,7 +3,15 @@
   // rootDir spans the backend root so shared/ compiles alongside src/.
   // Output lands at dist/services/<svc>/src/ and dist/shared/ — hence the
   // longer path in the Dockerfile's CMD.
-  "compilerOptions": { "outDir": "./dist", "rootDir": "../.." },
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "../..",
+    "baseUrl": ".",
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "*": ["./node_modules/*", "./node_modules/@types/*"]
+    }
+  },
   "include": ["src/**/*", "../../shared/**/*"],
   "exclude": ["node_modules", "dist"]
 }

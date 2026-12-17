@@ -63,7 +63,7 @@ jobs:
           ! grep -n "role-to-assume:.*secrets\." .github/workflows/ci.yml || (echo "FAIL: use vars.AWS_ROLE_ARN, not secrets" && exit 1)
           # ArgoCD must ignore boutique-secrets diff
           grep -q "boutique-secrets" gitops/argo-cd.yml || (echo "FAIL: argo-cd ignoreDifferences for boutique-secrets missing" && exit 1)
-          grep -q "automountServiceAccountToken: false" gitops/k8s/backend/*.yml || (echo "FAIL: automountServiceAccountToken false missing" && exit 1)
+          grep -q "automountServiceAccountToken: false" gitops/k8s/backend/base/deployment.yml || (echo "FAIL: automountServiceAccountToken false missing" && exit 1)
           echo "Identity gates passed."
 
   iac-identity:

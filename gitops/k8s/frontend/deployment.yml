@@ -25,7 +25,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: frontend
-          image: 123209654419.dkr.ecr.us-east-1.amazonaws.com/frontend:6070b4fdb4c98fe92df77f37683c82ab6c8a758f
+          image: <AWS_ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/frontend:bootstrap
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

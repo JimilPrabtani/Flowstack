@@ -2,6 +2,14 @@ output "cluster_name" {
   value = aws_eks_cluster.eks.name
 }
 
+output "cluster_arn" {
+  value = aws_eks_cluster.eks.arn
+}
+
+output "cluster_log_group_arn" {
+  value = aws_cloudwatch_log_group.cluster.arn
+}
+
 output "cluster_endpoint" {
   value = aws_eks_cluster.eks.endpoint
 }
@@ -39,6 +47,11 @@ output "node_group_status" {
 }
 
 output "secrets_kms_key_arn" {
-  value       = var.enable_secrets_encryption ? aws_kms_key.eks[0].arn : null
+  value       = aws_kms_key.eks.arn
   description = "KMS key encrypting Kubernetes Secrets at rest"
+}
+
+output "alb_controller_role_arn" {
+  value       = aws_iam_role.alb_controller.arn
+  description = "IRSA role ARN for AWS Load Balancer Controller"
 }

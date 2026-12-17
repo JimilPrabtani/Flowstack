@@ -4,7 +4,15 @@
   // compiles alongside src/ and the output path matches theirs. Only the
   // shared files this service imports are listed: shared/auth.ts would
   // require jsonwebtoken deps this service does not have.
-  "compilerOptions": { "outDir": "./dist", "rootDir": "../.." },
+  "compilerOptions": {
+    "outDir": "./dist",
+    "rootDir": "../..",
+    "baseUrl": ".",
+    "typeRoots": ["./node_modules/@types"],
+    "paths": {
+      "*": ["./node_modules/*", "./node_modules/@types/*"]
+    }
+  },
   "include": [
     "src/**/*",
     "../../shared/metrics.ts",

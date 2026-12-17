@@ -34,7 +34,7 @@ app.use(
   })
 );
 
-// Explicit origin allowlist. Previously `cors()` with no options replied
+// Explicit origin allowlist. Previously open CORS middleware with no options replied
 // `Access-Control-Allow-Origin: *`, letting any website on the internet call
 // this API from a logged-in user's browser.
 app.use(

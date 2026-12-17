@@ -1,332 +1,314 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Container,
   Typography,
-  Grid,
+  Box,
   Button,
-  Select,
+  Grid,
+  InputLabel,
   MenuItem,
   FormControl,
-  Box,
+  Select,
   Drawer,
-  useMediaQuery,
   IconButton,
-  Fab,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import {
   FilterList as FilterIcon,
   Close as CloseIcon,
-  ViewList as ViewListIcon,
-  ViewModule as ViewModuleIcon,
+  ViewModule as GridIcon,
+  ViewList as ListIcon,
 } from '@mui/icons-material';
-import { useTheme } from '@mui/material/styles';
-import { productService } from '../../services/productService';
 import { Product } from '../../types';
-import { useCart } from '../../contexts/CartContext';
+import { productService } from '../../services/productService';
+import { palette } from '../../theme';
 import ProductCard from '../../components/common/ProductCard';
 import SearchBar from '../../components/common/SearchBar';
-import FilterPanel from '../../components/common/FilterPanel';
+import FilterPanel, { FilterState, defaultFilters } from '../../components/common/FilterPanel';
 import LoadingSkeleton from '../../components/common/LoadingSkeleton';
+import Reveal from '../../components/common/Reveal';
+import { formatPrice } from '../../config/store';
+
+type SortKey = 'featured' | 'newest' | 'price-low' | 'price-high' | 'rating' | 'name';
 
 const Products: React.FC = () => {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-  
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
+
   const [products, setProducts] = useState<Product[]>([]);
-  const [filteredProducts, setFilteredProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState('featured');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortKey>('featured');
+  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const [filters, setFilters] = useState<FilterState>(defaultFilters(1000));
   const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
-  const { addItem } = useCart();
-
-  const categories = [
-    'Electronics',
-    'Clothing',
-    'Home',
-    'Accessories',
-    'Shoes',
-  ];
-
-  const brands = ['Flowstack Basics'];
+  const appliedParams = useRef<string>('');
 
   useEffect(() => {
-    const loadProducts = async () => {
-      try {
-        const allProducts = await productService.getAll();
-        setProducts(allProducts);
-        setFilteredProducts(allProducts);
-      } catch (error) {
-        console.error('[Products] Error loading products:', error);
-      } finally {
-        setLoading(false);
-      }
+    let cancelled = false;
+    productService
+      .getAll()
+      .then((all) => {
+        if (!cancelled) {
+          setProducts(all);
+          const max = Math.ceil(Math.max(...all.map((p) => p.price), 100) / 10) * 10;
+          setFilters((prev) => (prev.maxPrice >= max ? prev : { ...prev, maxPrice: max }));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
     };
-
-    loadProducts();
   }, []);
 
+  const maxPrice = useMemo(
+    () => Math.ceil(Math.max(...products.map((p) => p.price), 100) / 10) * 10,
+    [products],
+  );
+
+  // URL is the source of truth for links from the header, home and search.
   useEffect(() => {
-    let filtered = products;
+    const raw = location.search;
+    if (appliedParams.current === raw) return;
+    const params = new URLSearchParams(raw);
+    const hasAny = ['category', 'q', 'sort', 'onSale'].some((k) => params.has(k));
+    if (!hasAny && appliedParams.current !== '') return;
+    appliedParams.current = raw;
 
-    if (searchQuery) {
-      filtered = filtered.filter(product =>
-        product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.category.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
+    setQuery(params.get('q') ?? '');
+    const s = params.get('sort') as SortKey | null;
+    if (s && ['featured', 'newest', 'price-low', 'price-high', 'rating', 'name'].includes(s)) setSort(s);
+    else setSort('featured');
 
-    filtered = [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case 'price-low':
-          return a.price - b.price;
-        case 'price-high':
-          return b.price - a.price;
-        case 'name':
-          return a.name.localeCompare(b.name);
-        case 'newest':
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-        default:
-          return 0;
-      }
-    });
+    const cat = params.get('category');
+    setFilters((prev) => ({
+      ...prev,
+      categories: cat ? [cat] : [],
+      onSaleOnly: params.get('onSale') === 'true',
+    }));
+  }, [location.search]);
 
-    setFilteredProducts(filtered);
-  }, [products, searchQuery, sortBy]);
-
-  const handleFilterChange = (filters: any) => {
-    let filtered = products;
-
-    if (filters.priceRange) {
-      filtered = filtered.filter(product => 
-        product.price >= filters.priceRange[0] && product.price <= filters.priceRange[1]
-      );
-    }
-
-    if (filters.category) {
-      filtered = filtered.filter(product => product.category === filters.category);
-    }
-
-    if (filters.brand && filters.brand.length > 0) {
-      filtered = filtered.filter(product => 
-        filters.brand.includes(product.brand)
-      );
-    }
-
-    if (filters.inStock) {
-      filtered = filtered.filter(product => product.inventory > 0);
-    }
-
-    if (searchQuery) {
-      filtered = filtered.filter(product =>
-        product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        product.category.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
-
-    filtered = [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case 'price-low':
-          return a.price - b.price;
-        case 'price-high':
-          return b.price - a.price;
-        case 'name':
-          return a.name.localeCompare(b.name);
-        case 'newest':
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-        default:
-          return 0;
-      }
-    });
-
-    setFilteredProducts(filtered);
+  const syncUrl = (nextQuery: string, nextSort: SortKey, nextFilters: FilterState) => {
+    const params = new URLSearchParams();
+    if (nextQuery.trim()) params.set('q', nextQuery.trim());
+    if (nextSort !== 'featured') params.set('sort', nextSort);
+    if (nextFilters.categories.length === 1) params.set('category', nextFilters.categories[0]);
+    if (nextFilters.onSaleOnly) params.set('onSale', 'true');
+    const qs = params.toString();
+    appliedParams.current = qs ? `?${qs}` : '';
+    setSearchParams(qs ? params : {}, { replace: true });
   };
+
+  const handleQuery = (v: string) => {
+    setQuery(v);
+    syncUrl(v, sort, filters);
+  };
+
+  const handleSort = (v: SortKey) => {
+    setSort(v);
+    syncUrl(query, v, filters);
+  };
+
+  const handleFilters = (next: FilterState) => {
+    setFilters(next);
+    syncUrl(query, sort, next);
+  };
+
+  const categories = useMemo(() => Array.from(new Set(products.map((p) => p.category))).sort(), [products]);
+  const sizeOptions = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => p.sizes?.forEach((s) => set.add(s)));
+    const order = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size'];
+    const rest = Array.from(set).filter((s) => !order.includes(s)).sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
+    return [...order.filter((s) => set.has(s)), ...rest];
+  }, [products]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let list = products.filter((p) => {
+      if (q && !(p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || (p.brand ?? '').toLowerCase().includes(q))) return false;
+      if (filters.categories.length && !filters.categories.includes(p.category)) return false;
+      if (p.price > filters.maxPrice) return false;
+      if (filters.sizes.length && !(p.sizes ?? []).some((s) => filters.sizes.includes(s))) return false;
+      if (filters.minRating > 0 && (p.rating ?? 0) < filters.minRating) return false;
+      if (filters.inStockOnly && (p.inventory_quantity ?? p.inventory ?? 0) <= 0) return false;
+      if (filters.onSaleOnly) {
+        const onSale = (p.originalPrice && p.originalPrice > p.price) || (p.discountPercentage ?? 0) > 0;
+        if (!onSale) return false;
+      }
+      return true;
+    });
+
+    list = [...list].sort((a, b) => {
+      switch (sort) {
+        case 'price-low': return a.price - b.price;
+        case 'price-high': return b.price - a.price;
+        case 'name': return a.name.localeCompare(b.name);
+        case 'rating': return (b.rating ?? 0) - (a.rating ?? 0);
+        case 'newest': return new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime();
+        default: return 0;
+      }
+    });
+    return list;
+  }, [products, query, sort, filters]);
+
+  const clearEverything = () => {
+    setQuery('');
+    setSort('featured');
+    const cleared = defaultFilters(maxPrice);
+    setFilters(cleared);
+    syncUrl('', 'featured', cleared);
+  };
+
+  const filterPanel = (
+    <FilterPanel value={filters} onChange={handleFilters} categories={categories} sizes={sizeOptions} maxPrice={maxPrice} />
+  );
 
   if (loading) {
     return (
-      <Container maxWidth="lg">
-        <Box sx={{ py: 4 }}>
-          <LoadingSkeleton count={12} />
-        </Box>
+      <Container maxWidth="lg" sx={{ py: 4 }}>
+        <LoadingSkeleton count={9} />
       </Container>
     );
   }
 
-  const maxPrice = Math.max(...products.map(p => p.price), 1000);
-
-  const mainContent = (
-    <Box sx={{ flexGrow: 1 }}>
-      {/* Header */}
-      <Box sx={{ mb: 3 }}>
-        <Typography variant="h2" component="h1" sx={{ fontWeight: 700, mb: 0.5 }}>
-          All Products
-        </Typography>
-        <Typography variant="body2" sx={{ color: 'rgba(250, 244, 232, 0.6)' }}>
-          {filteredProducts.length} {filteredProducts.length === 1 ? 'product' : 'products'} available
-        </Typography>
-      </Box>
-
-      {/* Search and Controls */}
-      <Box sx={{ mb: 3.5, display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-        <Box sx={{ flexGrow: 1, minWidth: 260 }}>
-          <SearchBar
-            onSearch={setSearchQuery}
-            placeholder="Search products..."
-          />
+  return (
+    <Container maxWidth="lg" sx={{ py: { xs: 3.5, md: 5 } }}>
+      <Reveal>
+        <Box sx={{ mb: 3 }}>
+          <Typography variant="h1" component="h1" gutterBottom sx={{ fontSize: 'clamp(2.5rem, 6vw, 5rem)' }}>
+            {filters.categories.length === 1 ? filters.categories[0] : 'All products'}
+          </Typography>
+          <Typography variant="body1" color="text.secondary" sx={{ fontSize: '1.125rem', maxWidth: '52ch', mb: 1.25 }}>
+            Everyday clothing in natural fabrics, from {formatPrice(Math.min(...products.map((p) => p.price), 0))}.
+            Free shipping over $75, 30-day returns.
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {filtered.length} of {products.length} products
+            {query.trim() ? ` matching “${query.trim()}”` : ''}
+          </Typography>
         </Box>
-        
-        <FormControl size="small" sx={{ minWidth: 140 }}>
+      </Reveal>
+
+      <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', alignItems: 'center', mb: 3.5 }}>
+        <Box sx={{ flexGrow: 1, minWidth: { xs: '100%', sm: 240 }, maxWidth: { sm: 380 } }}>
+          <SearchBar value={query} onChange={handleQuery} placeholder="Search dresses, coats, fabrics…" />
+        </Box>
+        <FormControl size="small" sx={{ minWidth: 180 }}>
+          <InputLabel id="sort-label">Sort by</InputLabel>
           <Select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            sx={{
-              borderRadius: '999px',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              fontSize: '0.85rem',
-              '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255, 255, 255, 0.1)' },
-            }}
+            labelId="sort-label"
+            label="Sort by"
+            value={sort}
+            onChange={(e) => handleSort(e.target.value as SortKey)}
+            sx={{ borderRadius: 2, backgroundColor: palette.paper }}
           >
             <MenuItem value="featured">Featured</MenuItem>
-            <MenuItem value="price-low">Price: Low to High</MenuItem>
-            <MenuItem value="price-high">Price: High to Low</MenuItem>
-            <MenuItem value="name">Name: A-Z</MenuItem>
-            <MenuItem value="newest">Newest First</MenuItem>
+            <MenuItem value="newest">Newest</MenuItem>
+            <MenuItem value="price-low">Price: low to high</MenuItem>
+            <MenuItem value="price-high">Price: high to low</MenuItem>
+            <MenuItem value="rating">Top rated</MenuItem>
+            <MenuItem value="name">Name: A–Z</MenuItem>
           </Select>
         </FormControl>
-
-        <Box sx={{ display: 'flex', gap: 0.5, backgroundColor: 'rgba(255, 255, 255, 0.05)', p: 0.5, borderRadius: '10px' }}>
-          <IconButton
-            size="small"
-            onClick={() => setViewMode('grid')}
-            sx={{ color: viewMode === 'grid' ? '#FF5B24' : 'rgba(250, 244, 232, 0.5)' }}
-          >
-            <ViewModuleIcon sx={{ fontSize: '1.1rem' }} />
-          </IconButton>
-          <IconButton
-            size="small"
-            onClick={() => setViewMode('list')}
-            sx={{ color: viewMode === 'list' ? '#FF5B24' : 'rgba(250, 244, 232, 0.5)' }}
-          >
-            <ViewListIcon sx={{ fontSize: '1.1rem' }} />
-          </IconButton>
-        </Box>
-
-        {isMobile && (
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<FilterIcon sx={{ fontSize: '1rem' }} />}
-            onClick={() => setFilterDrawerOpen(true)}
-            sx={{ borderRadius: '999px' }}
-          >
-            Filters
-          </Button>
-        )}
+        <ToggleButtonGroup
+          value={view}
+          exclusive
+          onChange={(_, v) => v && setView(v)}
+          aria-label="Product layout"
+          size="small"
+          sx={{ '& .MuiToggleButton-root': { borderRadius: 2, px: 1.25, minHeight: 40 } }}
+        >
+          <ToggleButton value="grid" aria-label="Grid view">
+            <GridIcon sx={{ fontSize: '1.1rem' }} />
+          </ToggleButton>
+          <ToggleButton value="list" aria-label="List view">
+            <ListIcon sx={{ fontSize: '1.1rem' }} />
+          </ToggleButton>
+        </ToggleButtonGroup>
+        <Button
+          variant="outlined"
+          startIcon={<FilterIcon />}
+          onClick={() => setFilterDrawerOpen(true)}
+          sx={{ display: { md: 'none' }, minHeight: 40 }}
+        >
+          Filters
+        </Button>
       </Box>
 
-      {/* Products Grid */}
-      <Grid container spacing={viewMode === 'list' ? 2 : 3}>
-        {filteredProducts.map((product) => (
-          <Grid 
-            size={{
-              xs: 12,
-              sm: viewMode === 'list' ? 12 : 6,
-              md: viewMode === 'list' ? 12 : 4,
-              lg: viewMode === 'list' ? 12 : 3
-            }}
-            key={product.id}
-          >
-            <ProductCard
-              product={product}
-              onAddToCart={addItem}
-              variant={viewMode}
-            />
-          </Grid>
-        ))}
-      </Grid>
+      <Grid container spacing={{ xs: 0, md: 5 }}>
+        <Grid size={{ xs: 12, md: 3 }} sx={{ display: { xs: 'none', md: 'block' } }}>
+          <Box sx={{ position: 'sticky', top: 128 }}>
+            <Reveal>{filterPanel}</Reveal>
+          </Box>
+        </Grid>
 
-      {filteredProducts.length === 0 && (
-        <Box sx={{ textAlign: 'center', py: 8 }}>
-          <Typography variant="body1" color="text.secondary" gutterBottom>
-            No products found matching your criteria.
-          </Typography>
-          <Button
-            variant="outlined"
-            size="small"
-            sx={{ mt: 1, borderRadius: '10px' }}
-            onClick={() => {
-              setSearchQuery('');
-              setSortBy('featured');
-            }}
-          >
-            Clear Filters
-          </Button>
-        </Box>
-      )}
-    </Box>
-  );
-
-  return (
-    <Container maxWidth="lg">
-      <Box sx={{ py: 3 }}>
-        <Grid container spacing={3.5}>
-          {/* Filter Sidebar for Desktop */}
-          {!isMobile && (
-            <Grid size={{ xs: 12, md: 3 }}>
-              <FilterPanel
-                onFilterChange={handleFilterChange}
-                categories={categories}
-                brands={brands}
-                maxPrice={maxPrice}
-              />
+        <Grid size={{ xs: 12, md: 9 }}>
+          {filtered.length === 0 ? (
+            <Box sx={{ textAlign: 'center', py: 9, px: 2 }}>
+              <Typography variant="h2" component="h2" gutterBottom sx={{ fontSize: '1.6rem' }}>
+                Nothing matches those filters
+              </Typography>
+              <Typography variant="body1" color="text.secondary" paragraph>
+                Try widening the price range or clearing a category or two.
+              </Typography>
+              <Button variant="contained" onClick={clearEverything}>
+                Clear search & filters
+              </Button>
+              <Box sx={{ mt: 2 }}>
+                <Button variant="text" onClick={() => navigate('/')}>
+                  Back to the home page
+                </Button>
+              </Box>
+            </Box>
+          ) : view === 'list' ? (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3.5 }}>
+              {filtered.map((p, i) => (
+                <Reveal key={p.id} delay={Math.min(i, 3) * 70}>
+                  <ProductCard product={p} variant="list" />
+                </Reveal>
+              ))}
+            </Box>
+          ) : (
+            <Grid container spacing={{ xs: 2, md: 3 }}>
+              {filtered.map((p, i) => (
+                <Grid size={{ xs: 6, sm: 4, lg: 4 }} key={p.id}>
+                  <Reveal delay={(i % 4) * 70}>
+                    <ProductCard product={p} />
+                  </Reveal>
+                </Grid>
+              ))}
             </Grid>
           )}
-          
-          {/* Main Content */}
-          <Grid size={{ xs: 12, md: isMobile ? 12 : 9 }}>
-            {mainContent}
-          </Grid>
         </Grid>
-      </Box>
+      </Grid>
 
-      {/* Mobile Filter Drawer */}
       <Drawer
         anchor="left"
         open={filterDrawerOpen}
         onClose={() => setFilterDrawerOpen(false)}
-        sx={{ '& .MuiDrawer-paper': { width: 300, backgroundColor: '#17101F' } }}
+        aria-label="Filters"
       >
-        <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Filters</Typography>
-          <IconButton onClick={() => setFilterDrawerOpen(false)} size="small">
-            <CloseIcon sx={{ fontSize: '1.1rem' }} />
-          </IconButton>
+        <Box sx={{ width: 320, maxWidth: '88vw', px: 2.5, py: 2, overflowY: 'auto' }} className="slim-scroll">
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+            <Typography variant="h4" sx={{ fontSize: '1.15rem' }}>
+              Filters
+            </Typography>
+            <IconButton onClick={() => setFilterDrawerOpen(false)} aria-label="Close filters" size="small">
+              <CloseIcon />
+            </IconButton>
+          </Box>
+          {filterPanel}
+          <Button variant="contained" fullWidth onClick={() => setFilterDrawerOpen(false)} sx={{ mt: 2 }}>
+            Show {filtered.length} {filtered.length === 1 ? 'product' : 'products'}
+          </Button>
         </Box>
-        <FilterPanel
-          onFilterChange={(filters) => {
-            handleFilterChange(filters);
-            setFilterDrawerOpen(false);
-          }}
-          categories={categories}
-          brands={brands}
-          maxPrice={maxPrice}
-        />
       </Drawer>
-
-      {/* Mobile Filter Fab */}
-      {isMobile && (
-        <Fab
-          color="primary"
-          size="medium"
-          sx={{ position: 'fixed', bottom: 20, right: 20, boxShadow: '0 4px 14px rgba(255, 91, 36, 0.4)' }}
-          onClick={() => setFilterDrawerOpen(true)}
-        >
-          <FilterIcon />
-        </Fab>
-      )}
     </Container>
   );
 };

@@ -1,20 +1,17 @@
-variable "argocd_server_insecure" {
-  description = <<-EOT
-    Run the ArgoCD API server with TLS disabled.
-
-    This was previously hardcoded to `true`, meaning the admin password and
-    every session token travelled the cluster network in cleartext, readable
-    by any pod able to sniff traffic. Defaults to false now; reach the UI via
-    `kubectl port-forward`, which provides its own encrypted tunnel.
-  EOT
-  type        = bool
-  default     = false
+terraform {
+  required_providers {
+    kubernetes = {
+      source = "hashicorp/kubernetes"
+    }
+    helm = {
+      source = "hashicorp/helm"
+    }
+  }
 }
 
 resource "kubernetes_namespace_v1" "argocd" {
   metadata {
     name = "argocd"
-    # Lets NetworkPolicies in other namespaces select this one by name.
     labels = {
       "kubernetes.io/metadata.name" = "argocd"
     }
@@ -30,14 +27,32 @@ resource "kubernetes_namespace_v1" "monitoring" {
   }
 }
 
-terraform {
-  required_providers {
-    kubernetes = {
-      source = "hashicorp/kubernetes"
+resource "kubernetes_namespace_v1" "external_secrets" {
+  metadata {
+    name = "external-secrets"
+    labels = {
+      "kubernetes.io/metadata.name" = "external-secrets"
     }
-    helm = {
-      source = "hashicorp/helm"
+  }
+}
+
+# Encrypted gp3 StorageClass backed by EBS CSI driver and CMK KMS key
+resource "kubernetes_storage_class_v1" "gp3_encrypted" {
+  metadata {
+    name = "gp3"
+    annotations = {
+      "storageclass.kubernetes.io/is-default-class" = "true"
     }
+  }
+
+  storage_provisioner = "ebs.csi.aws.com"
+  volume_binding_mode = "WaitForFirstConsumer"
+  reclaim_policy      = "Retain"
+
+  parameters = {
+    type      = "gp3"
+    encrypted = "true"
+    kmsKeyId  = var.data_kms_key_arn
   }
 }
 
@@ -56,7 +71,6 @@ resource "helm_release" "argocd" {
         service = {
           type = "ClusterIP"
         }
-        # Resource limits so a busy ArgoCD cannot starve the single node.
         resources = {
           requests = { cpu = "100m", memory = "128Mi" }
           limits   = { cpu = "500m", memory = "512Mi" }
@@ -68,12 +82,10 @@ resource "helm_release" "argocd" {
           "server.insecure" = var.argocd_server_insecure
         }
         cm = {
-          # Shorter session lifetime limits the value of a stolen token.
           "users.session.duration" = "8h"
         }
       }
 
-      # The repo-server and controller both benefit from bounded resources.
       repoServer = {
         resources = {
           requests = { cpu = "100m", memory = "128Mi" }
@@ -108,7 +120,6 @@ resource "helm_release" "monitoring" {
         service = {
           type = "ClusterIP"
         }
-        # Never expose Grafana publicly without authentication in front of it.
         "grafana.ini" = {
           users = {
             allow_sign_up = false
@@ -135,5 +146,59 @@ resource "helm_release" "monitoring" {
 
   depends_on = [
     kubernetes_namespace_v1.monitoring
+  ]
+}
+
+# AWS Load Balancer Controller (provisions public ALB + WAF + ACM TLS from Ingress)
+resource "helm_release" "aws_load_balancer_controller" {
+  name       = "aws-load-balancer-controller"
+  namespace  = "kube-system"
+  repository = "https://aws.github.io/eks-charts"
+  chart      = "aws-load-balancer-controller"
+  version    = "1.11.0"
+
+  create_namespace = false
+
+  values = [
+    yamlencode({
+      clusterName = var.cluster_name
+      region      = var.region
+      vpcId       = var.vpc_id
+      serviceAccount = {
+        create = true
+        name   = "aws-load-balancer-controller"
+        annotations = {
+          "eks.amazonaws.com/role-arn" = var.alb_controller_role_arn
+        }
+      }
+    })
+  ]
+}
+
+# External Secrets Operator (syncs Secrets Manager -> K8s Secrets via IRSA)
+resource "helm_release" "external_secrets" {
+  name       = "external-secrets"
+  namespace  = kubernetes_namespace_v1.external_secrets.metadata[0].name
+  repository = "https://charts.external-secrets.io"
+  chart      = "external-secrets"
+  version    = "0.14.2"
+
+  create_namespace = false
+
+  values = [
+    yamlencode({
+      installCRDs = true
+      serviceAccount = {
+        create = true
+        name   = "external-secrets"
+        annotations = {
+          "eks.amazonaws.com/role-arn" = var.eso_irsa_role_arn
+        }
+      }
+    })
+  ]
+
+  depends_on = [
+    kubernetes_namespace_v1.external_secrets
   ]
 }

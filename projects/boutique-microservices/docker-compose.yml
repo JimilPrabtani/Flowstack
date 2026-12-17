@@ -59,7 +59,11 @@ services:
     image: postgres:15.10-alpine
     container_name: boutique-postgres
     <<: *common-security
-    user: "999:999"
+    # postgres:15-alpine runs as uid/gid 70 (999 is the Debian image).
+    # Forcing 999 made initdb fail: "could not change permissions of
+    # directory /var/lib/postgresql/data: Operation not permitted",
+    # so the container restarted forever and never became healthy.
+    user: "70:70"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
@@ -71,7 +75,12 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Single canonical schema, shared with the cloud restore job.
-      - ../../../gitops/k8s/database/init:/docker-entrypoint-initdb.d:ro
+      # NOTE: ../../ (not ../../../) -- this file lives in
+      # projects/boutique-microservices/, so ../../ is the repo root.
+      # The old ../../../ path pointed outside the repo, Docker mounted
+      # an empty directory, init scripts were "ignored", and every
+      # service then crashed with: database "auth_db" does not exist.
+      - ../../gitops/k8s/database/init:/docker-entrypoint-initdb.d:ro
     networks:
       - boutique-network
     healthcheck:
@@ -227,11 +236,19 @@ services:
     image: nginx:1.27.3-alpine
     container_name: boutique-frontend
     <<: *common-security
+    # Run as the unprivileged nginx user (101 in nginx:alpine), matching
+    # gitops/k8s/frontend/deployment.yml. As root with cap_drop: ALL,
+    # nginx died at startup: chown("/var/cache/nginx/client_temp", 101)
+    # failed (Operation not permitted) and the container restart-looped,
+    # so http://localhost:3000 never answered.
+    user: "101:101"
     read_only: true
+    # Scratch dirs writable by uid 101. Short-syntax tmpfs options:
+    # uid/gid/mode are passed through to the mount.
     tmpfs:
-      - /tmp
-      - /var/cache/nginx
-      - /var/run
+      - /tmp:uid=101,gid=101,mode=1777
+      - /var/cache/nginx:uid=101,gid=101,mode=0755
+      - /var/run:uid=101,gid=101,mode=0755
     deploy:
       resources:
         limits:

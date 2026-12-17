@@ -2,31 +2,28 @@ variable "repositories" {
   type = list(string)
 }
 
+variable "kms_key_arn" {
+  description = "Customer-managed KMS key ARN for encrypting ECR images at rest"
+  type        = string
+}
+
 resource "aws_ecr_repository" "repos" {
   for_each = toset(var.repositories)
 
-  name = each.value
-  # Teardown-friendly demo: allow destroy with images still present.
-  force_delete = true
-  # IMMUTABLE prevents an existing tag from being overwritten. CI pushes tags
-  # derived from the commit SHA and ArgoCD deploys whatever that tag points
-  # at; with MUTABLE tags anyone with push access could swap the image behind
-  # an already-reviewed SHA with no Git commit to show for it.
+  name                 = each.value
+  force_delete         = true
   image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
   }
 
-  # Images are encrypted at rest by default with AES256; stated explicitly so
-  # the intent survives future edits.
   encryption_configuration {
-    encryption_type = "AES256"
+    encryption_type = "KMS"
+    kms_key         = var.kms_key_arn
   }
 }
 
-# Keep the registry from growing without bound — untagged layers accumulate on
-# every rebuild and are billed monthly.
 resource "aws_ecr_lifecycle_policy" "cleanup" {
   for_each = aws_ecr_repository.repos
 
@@ -59,7 +56,6 @@ resource "aws_ecr_lifecycle_policy" "cleanup" {
   })
 }
 
-# Deny pulls over unencrypted transport.
 resource "aws_ecr_repository_policy" "require_tls" {
   for_each = aws_ecr_repository.repos
 

@@ -1,362 +1,320 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Box, Button, IconButton, Typography } from '@mui/material';
 import {
-  Card,
-  CardMedia,
-  CardContent,
-  CardActions,
-  Typography,
-  Button,
-  Box,
-  Chip,
-  IconButton,
-  Tooltip,
-} from '@mui/material';
-import {
-  ShoppingCart as AddToCartIcon,
-  Favorite as WishlistIcon,
-  FavoriteBorder as WishlistBorderIcon,
-  Star as StarIcon,
-  StarBorder as StarBorderIcon,
-  Visibility as ViewIcon,
+  FavoriteBorder as WishlistIcon,
+  Favorite as WishlistedIcon,
+  Add as AddIcon,
+  VisibilityOutlined as QuickViewIcon,
 } from '@mui/icons-material';
 import { Product } from '../../types';
+import { useCart } from '../../contexts/CartContext';
+import { useWishlist } from '../../contexts/WishlistContext';
+import { formatPrice } from '../../config/store';
+import { displayFont, palette } from '../../theme';
+import RatingStars from './RatingStars';
+import QuickViewDialog from './QuickViewDialog';
 
 interface ProductCardProps {
   product: Product;
-  onAddToCart: (product: Product) => void;
-  onToggleWishlist?: (productId: string) => void;
-  isInWishlist?: boolean;
-  showQuickView?: boolean;
-  onQuickView?: (product: Product) => void;
   variant?: 'grid' | 'list';
+  onQuickView?: (product: Product) => void;
 }
 
-const ProductCard: React.FC<ProductCardProps> = ({
-  product,
-  onAddToCart,
-  onToggleWishlist,
-  isInWishlist = false,
-  showQuickView = true,
-  onQuickView,
-  variant = 'grid',
-}) => {
+const ProductCard: React.FC<ProductCardProps> = ({ product, variant = 'grid', onQuickView }) => {
   const navigate = useNavigate();
-  const isOutOfStock = (product.inventory_quantity ?? product.inventory ?? 0) === 0;
+  const { addItem, openCart } = useCart();
+  const { isWishlisted, toggle } = useWishlist();
+  const [showSizes, setShowSizes] = useState(false);
+  const [quickViewOpen, setQuickViewOpen] = useState(false);
 
-  const getImageSrc = (): string => {
-    if (product.imageUrl) {
-      return product.imageUrl;
+  const stock = product.inventory_quantity ?? product.inventory ?? 0;
+  const isOutOfStock = stock <= 0;
+  const sizes = product.sizes && product.sizes.length > 0 ? product.sizes : undefined;
+  const wishlisted = isWishlisted(product.id);
+
+  const discount =
+    product.discountPercentage && product.discountPercentage > 0
+      ? product.discountPercentage
+      : product.originalPrice && product.originalPrice > product.price
+        ? Math.round((1 - product.price / product.originalPrice) * 100)
+        : 0;
+
+  const handleQuickAddSize = (size: string) => {
+    addItem(product, { size });
+    setShowSizes(false);
+    openCart();
+  };
+
+  const handleAdd = () => {
+    if (sizes && sizes.length > 1) {
+      setShowSizes((v) => !v);
+      return;
     }
-    return '';
+    addItem(product, sizes ? { size: sizes[0] } : undefined);
+    openCart();
   };
 
-  const handleImageError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
-    const target = e.currentTarget;
-    target.src = '/images/placeholder.svg';
-    target.onerror = () => {
-      target.src = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgdmlld0JveD0iMCAwIDIwMCAyMDAiIGZpbGw9Im5vbmUiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CjxyZWN0IHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIiBmaWxsPSIjRjVGNUY1Ii8+CjxwYXRoIGQ9Ik04NSA3NUgxMTVWMTI1SDg1Vjc1WiIgZmlsbD0iI0QxRDFEMSIvPgo8Y2lyY2xlIGN4PSI5MCIgY3k9IjkwIiByPSI1IiBmaWxsPSIjOUExQTFIIi8+CjxwYXRoIGQ9Ik03NSAxMjVIMTI1VjE0MEg3NVYxMjVaIiBmaWxsPSIjQTFBMUExIi8+Cjwvc3ZnPgo=';
-    };
-  };
+  const openQuickView = () =>
+    onQuickView ? onQuickView(product) : setQuickViewOpen(true);
 
-  const renderRating = (rating: number) => {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-        {[...Array(5)].map((_, index) => (
-          <Box key={index} sx={{ fontSize: '0.85rem' }}>
-            {index < rating ? (
-              <StarIcon sx={{ fontSize: '0.85rem', color: '#FFC24B' }} />
-            ) : (
-              <StarBorderIcon sx={{ fontSize: '0.85rem', color: 'rgba(255, 194, 75, 0.4)' }} />
-            )}
+  const imageBlock = (
+    <Box
+      className="product-media"
+      sx={{
+        position: 'relative',
+        overflow: 'hidden',
+        backgroundColor: palette.surface,
+        border: `1px solid ${palette.line}`,
+        aspectRatio: variant === 'list' ? '4 / 3' : '4 / 5',
+        width: variant === 'list' ? { xs: '100%', sm: 260 } : '100%',
+        flexShrink: 0,
+      }}
+    >
+      <Box
+        component="img"
+        src={product.imageUrl}
+        alt={product.name}
+        loading="lazy"
+        onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
+          const t = e.currentTarget;
+          t.onerror = null;
+          t.src = 'https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=900&q=80';
+        }}
+        sx={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
+        onClick={() => navigate(`/products/${product.id}`)}
+      />
+
+      <Box sx={{ position: 'absolute', top: 12, left: 12, display: 'flex', flexDirection: 'column', gap: 0.75, alignItems: 'flex-start' }}>
+        {product.isNew && (
+          <Box
+            sx={{
+              backgroundColor: palette.ink,
+              color: '#FFFFFF',
+              px: 1.1,
+              py: 0.35,
+              fontSize: '0.7rem',
+              fontWeight: 600,
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+            }}
+          >
+            New Edit
           </Box>
-        ))}
-        <Typography variant="caption" sx={{ color: 'rgba(250, 244, 232, 0.55)', fontSize: '0.75rem', ml: 0.5 }}>
-          ({product.reviewCount || 0})
-        </Typography>
+        )}
+        {discount > 0 && (
+          <Box
+            sx={{
+              backgroundColor: palette.accent,
+              color: '#FFFFFF',
+              px: 1.1,
+              py: 0.35,
+              fontSize: '0.7rem',
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+            }}
+          >
+            −{discount}%
+          </Box>
+        )}
       </Box>
-    );
-  };
 
-  const cardSx = variant === 'list' 
-    ? { 
-        display: 'flex', 
-        height: 190,
-        borderRadius: '16px',
-        overflow: 'hidden',
-      }
-    : {
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        borderRadius: '16px',
-        overflow: 'hidden',
-      };
+      <IconButton
+        aria-label={wishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
+        aria-pressed={wishlisted}
+        onClick={() => toggle(product)}
+        size="small"
+        sx={{
+          position: 'absolute',
+          top: 8,
+          right: 8,
+          backgroundColor: 'rgba(255,255,255,0.9)',
+          backdropFilter: 'blur(8px)',
+          color: wishlisted ? palette.sale : palette.ink,
+          '&:hover': { backgroundColor: '#FFFFFF' },
+        }}
+      >
+        {wishlisted ? <WishlistedIcon sx={{ fontSize: '1.05rem' }} /> : <WishlistIcon sx={{ fontSize: '1.05rem' }} />}
+      </IconButton>
 
-  const mediaSx = variant === 'list'
-    ? {
-        width: 190,
-        height: 190,
-        objectFit: 'cover',
-      }
-    : {
-        height: 240,
-        width: '100%',
-        objectFit: 'cover',
-      };
+      {!isOutOfStock && !showSizes && (
+        <Box
+          className="product-card-actions"
+          sx={{
+            position: 'absolute',
+            left: 12,
+            right: 12,
+            bottom: 12,
+            display: 'flex',
+            gap: 0.75,
+          }}
+        >
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<AddIcon />}
+            onClick={handleAdd}
+            sx={{
+              flexGrow: 1,
+              minHeight: 40,
+              backgroundColor: 'rgba(28, 25, 23, 0.92)',
+              backdropFilter: 'blur(8px)',
+              fontSize: '0.78rem',
+              '&:hover': { backgroundColor: palette.ink },
+            }}
+          >
+            {sizes && sizes.length > 1 ? 'Quick add' : 'Add to bag'}
+          </Button>
+          <IconButton
+            aria-label={`Quick view ${product.name}`}
+            onClick={openQuickView}
+            sx={{
+              backgroundColor: 'rgba(255, 255, 255, 0.92)',
+              backdropFilter: 'blur(8px)',
+              color: palette.ink,
+              minWidth: 40,
+              minHeight: 40,
+              '&:hover': { backgroundColor: '#FFFFFF' },
+            }}
+          >
+            <QuickViewIcon sx={{ fontSize: '1.05rem' }} />
+          </IconButton>
+        </Box>
+      )}
+
+      {isOutOfStock && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            backgroundColor: 'rgba(250, 250, 249, 0.76)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Typography
+            variant="subtitle2"
+            sx={{
+              backgroundColor: palette.card,
+              border: `1px solid ${palette.line}`,
+              px: 1.75,
+              py: 0.75,
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              fontSize: '0.75rem',
+            }}
+          >
+            Sold out
+          </Typography>
+        </Box>
+      )}
+
+      {showSizes && !isOutOfStock && (
+        <Box
+          sx={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(255, 255, 255, 0.96)',
+            backdropFilter: 'blur(12px)',
+            borderTop: `1px solid ${palette.line}`,
+            p: 1.25,
+          }}
+        >
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
+            <Typography variant="caption" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Select size
+            </Typography>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setShowSizes(false)}
+              sx={{ minHeight: 28, px: 1, py: 0, fontSize: '0.75rem', color: palette.muted }}
+            >
+              Close
+            </Button>
+          </Box>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.6 }}>
+            {sizes?.map((s) => (
+              <Button
+                key={s}
+                variant="outlined"
+                size="small"
+                onClick={() => handleQuickAddSize(s)}
+                sx={{ minWidth: 40, px: 1, py: 0.4, minHeight: 36, fontSize: '0.82rem' }}
+              >
+                {s}
+              </Button>
+            ))}
+          </Box>
+        </Box>
+      )}
+    </Box>
+  );
+
+  const body = (
+    <Box sx={{ pt: 1.75, display: 'flex', flexDirection: 'column', gap: 0.45, flexGrow: 1 }}>
+      <Typography
+        variant="caption"
+        sx={{ color: palette.muted, textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.72rem' }}
+      >
+        {product.category}
+      </Typography>
+      <Typography
+        component={RouterLink}
+        to={`/products/${product.id}`}
+        sx={{
+          fontFamily: displayFont,
+          fontSize: '1.22rem',
+          fontWeight: 600,
+          lineHeight: 1.25,
+          color: palette.ink,
+          textDecoration: 'none',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          '&:hover': { textDecoration: 'underline', textUnderlineOffset: 3 },
+        }}
+      >
+        {product.name}
+      </Typography>
+      <RatingStars rating={product.rating} reviewCount={product.reviewCount} />
+      <Box className="tabular-nums" sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 0.35, flexWrap: 'wrap' }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600, color: palette.ink }}>
+          {formatPrice(product.price)}
+        </Typography>
+        {product.originalPrice && product.originalPrice > product.price && (
+          <Typography variant="body2" sx={{ color: palette.faint, textDecoration: 'line-through' }}>
+            {formatPrice(product.originalPrice)}
+          </Typography>
+        )}
+        {stock > 0 && stock <= 5 && (
+          <Typography variant="caption" sx={{ color: palette.accent, fontWeight: 600 }}>
+            Only {stock} left
+          </Typography>
+        )}
+      </Box>
+    </Box>
+  );
 
   return (
-    <Card sx={cardSx}>
-      <Box sx={{ position: 'relative', overflow: 'hidden' }}>
-        {getImageSrc() ? (
-          <CardMedia
-            component="img"
-            sx={mediaSx}
-            image={getImageSrc()}
-            alt={product.name}
-            onError={handleImageError}
-          />
-        ) : (
-          <Box
-            sx={{
-              ...(variant === 'list' ? { width: 190, height: 190 } : { height: 240, width: '100%' }),
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: '#F3F4F6',
-              color: '#9CA3AF',
-              fontWeight: 700,
-              fontSize: '2rem',
-            }}
-          >
-            {product.name.charAt(0).toUpperCase()}
-          </Box>
-        )}
-        
-        {product.isNew && (
-          <Chip
-            label="NEW"
-            size="small"
-            sx={{
-              position: 'absolute',
-              top: 10,
-              left: 10,
-              backgroundColor: 'rgba(255, 194, 75, 0.2)',
-              color: '#FFC24B',
-              border: '1px solid rgba(255, 194, 75, 0.4)',
-              backdropFilter: 'blur(8px)',
-              fontWeight: 600,
-              fontSize: '0.68rem',
-            }}
-          />
-        )}
-        
-        {(product.discountPercentage && product.discountPercentage > 0) && (
-          <Chip
-            label={`-${product.discountPercentage}%`}
-            size="small"
-            sx={{
-              position: 'absolute',
-              top: 10,
-              right: 10,
-              backgroundColor: 'rgba(230, 95, 142, 0.2)',
-              color: '#E65F8E',
-              border: '1px solid rgba(230, 95, 142, 0.4)',
-              backdropFilter: 'blur(8px)',
-              fontWeight: 600,
-              fontSize: '0.68rem',
-            }}
-          />
-        )}
-        
-        {isOutOfStock && (
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(12, 8, 16, 0.75)',
-              backdropFilter: 'blur(4px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography variant="caption" sx={{ color: '#FAF4E8', fontWeight: 600, letterSpacing: '0.05em' }}>
-              OUT OF STOCK
-            </Typography>
-          </Box>
-        )}
-        
-        <Box sx={{ position: 'absolute', top: 10, right: (product.discountPercentage && product.discountPercentage > 0) ? 68 : 10, display: 'flex', gap: 0.75 }}>
-          {onToggleWishlist && (
-            <Tooltip title={isInWishlist ? "Remove from wishlist" : "Add to wishlist"}>
-              <IconButton
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleWishlist(product.id);
-                }}
-                sx={{
-                  backgroundColor: 'rgba(15, 10, 22, 0.65)',
-                  backdropFilter: 'blur(10px)',
-                  color: '#FAF4E8',
-                  padding: '6px',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  '&:hover': {
-                    backgroundColor: 'rgba(15, 10, 22, 0.85)',
-                  },
-                }}
-                size="small"
-              >
-                {isInWishlist ? (
-                  <WishlistIcon sx={{ fontSize: '1rem', color: '#E65F8E' }} />
-                ) : (
-                  <WishlistBorderIcon sx={{ fontSize: '1rem' }} />
-                )}
-              </IconButton>
-            </Tooltip>
-          )}
-          
-          {showQuickView && onQuickView && (
-            <Tooltip title="Quick view">
-              <IconButton
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onQuickView(product);
-                }}
-                sx={{
-                  backgroundColor: 'rgba(15, 10, 22, 0.65)',
-                  backdropFilter: 'blur(10px)',
-                  color: '#FAF4E8',
-                  padding: '6px',
-                  border: '1px solid rgba(255, 255, 255, 0.1)',
-                  '&:hover': {
-                    backgroundColor: 'rgba(15, 10, 22, 0.85)',
-                  },
-                }}
-                size="small"
-              >
-                <ViewIcon sx={{ fontSize: '1rem' }} />
-              </IconButton>
-            </Tooltip>
-          )}
-        </Box>
+    <>
+      <Box
+        sx={
+          variant === 'list'
+            ? { display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2.5, height: '100%' }
+            : { display: 'flex', flexDirection: 'column', height: '100%' }
+        }
+      >
+        {imageBlock}
+        {body}
       </Box>
-
-      <CardContent sx={{ flexGrow: 1, p: 2, pb: 1 }}>
-        <Box sx={{ mb: 0.75 }}>
-          <Chip
-            label={product.category}
-            size="small"
-            sx={{
-              fontSize: '0.68rem',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              borderColor: 'rgba(255, 255, 255, 0.08)',
-              color: 'rgba(250, 244, 232, 0.7)',
-            }}
-          />
-        </Box>
-        
-        <Typography
-          variant="h6"
-          component="h3"
-          sx={{
-            fontWeight: 600,
-            fontSize: '0.98rem',
-            mb: 0.5,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            display: '-webkit-box',
-            WebkitLineClamp: variant === 'list' ? 2 : 1,
-            WebkitBoxOrient: 'vertical',
-            color: '#FAF4E8',
-          }}
-        >
-          {product.name}
-        </Typography>
-        
-        <Typography
-          variant="body2"
-          sx={{
-            mb: 1.5,
-            color: 'rgba(214, 200, 180, 0.7)',
-            fontSize: '0.82rem',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            display: '-webkit-box',
-            WebkitLineClamp: variant === 'list' ? 3 : 2,
-            WebkitBoxOrient: 'vertical',
-          }}
-        >
-          {product.description}
-        </Typography>
-        
-        {product.rating && renderRating(product.rating)}
-        
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 1 }}>
-          <Typography
-            variant="h6"
-            sx={{
-              color: '#FF5B24',
-              fontWeight: 600,
-              fontSize: '1.05rem',
-            }}
-          >
-            ${(() => {
-              const price = typeof product.price === 'string' ? parseFloat(product.price) : product.price;
-              return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
-            })()}
-          </Typography>
-          
-          {product.originalPrice && product.originalPrice > product.price && (
-            <Typography
-              variant="caption"
-              sx={{ textDecoration: 'line-through', color: 'rgba(250, 244, 232, 0.4)' }}
-            >
-              ${(() => {
-                const price = typeof product.originalPrice === 'string' ? parseFloat(product.originalPrice) : product.originalPrice;
-                return isNaN(price) || !isFinite(price) ? '0.00' : price.toFixed(2);
-              })()}
-            </Typography>
-          )}
-        </Box>
-      </CardContent>
-
-      <CardActions sx={{ p: 2, pt: 0, gap: 1 }}>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => navigate(`/products/${product.id}`)}
-          sx={{
-            flex: 1,
-            fontSize: '0.78rem',
-            py: 0.5,
-            borderRadius: '10px',
-            borderColor: 'rgba(255, 255, 255, 0.12)',
-          }}
-        >
-          Details
-        </Button>
-        
-        <Button
-          variant="contained"
-          size="small"
-          startIcon={<AddToCartIcon sx={{ fontSize: '0.9rem' }} />}
-          onClick={() => onAddToCart(product)}
-          disabled={isOutOfStock}
-          sx={{
-            flex: 1,
-            fontSize: '0.78rem',
-            py: 0.5,
-            borderRadius: '10px',
-          }}
-        >
-          {isOutOfStock ? 'Sold' : 'Add'}
-        </Button>
-      </CardActions>
-    </Card>
+      {!onQuickView && (
+        <QuickViewDialog product={quickViewOpen ? product : null} onClose={() => setQuickViewOpen(false)} />
+      )}
+    </>
   );
 };
 

@@ -8,7 +8,7 @@ terraform {
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"
-      version = "~> 2.30"
+      version = ">= 2.30"
     }
     helm = {
       source  = "hashicorp/helm"
@@ -21,36 +21,30 @@ terraform {
   }
 
   # ---------------------------------------------------------------------------
-  # REMOTE STATE — strongly recommended before any shared or long-lived use.
+  # REMOTE STATE — strongly recommended before deploying to AWS.
   #
-  # State is currently LOCAL. That means:
-  #   - terraform.tfstate sits unencrypted on the workstation and contains
-  #     every generated value, including the EKS cluster CA and any secret
-  #     passed through a resource attribute.
-  #   - There is no locking, so two concurrent applies can corrupt state.
-  #   - Losing the file means losing the ability to manage or destroy the
-  #     infrastructure it tracks.
+  # Bootstrap an encrypted S3 bucket once (replace <YOUR_TF_STATE_BUCKET>
+  # and <YOUR_STATE_KMS_KEY_ARN> with your own values):
   #
-  # Bootstrap the backend once (S3 has supported native locking since
-  # provider v5.x, so a DynamoDB table is no longer required):
-  #
-  #   aws s3api create-bucket --bucket <your-tf-state-bucket> --region us-east-1
-  #   aws s3api put-bucket-versioning --bucket <your-tf-state-bucket> \
+  #   aws s3api create-bucket --bucket <YOUR_TF_STATE_BUCKET> --region us-east-1
+  #   aws s3api put-bucket-versioning --bucket <YOUR_TF_STATE_BUCKET> \
   #     --versioning-configuration Status=Enabled
-  #   aws s3api put-bucket-encryption --bucket <your-tf-state-bucket> \
+  #   aws s3api put-bucket-encryption --bucket <YOUR_TF_STATE_BUCKET> \
   #     --server-side-encryption-configuration \
-  #     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-  #   aws s3api put-public-access-block --bucket <your-tf-state-bucket> \
+  #     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"aws:kms","KMSMasterKeyID":"<YOUR_STATE_KMS_KEY_ARN>"},"BucketKeyEnabled":true}]}'
+  #   aws s3api put-public-access-block --bucket <YOUR_TF_STATE_BUCKET> \
   #     --public-access-block-configuration \
   #     BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
   #
-  # Then uncomment the block below and run `terraform init -migrate-state`.
+  # Then uncomment the backend block below (leaving no real account IDs in Git)
+  # and run `terraform init -migrate-state`.
   # ---------------------------------------------------------------------------
   # backend "s3" {
-  #   bucket       = "<your-tf-state-bucket>"
+  #   bucket       = "<YOUR_TF_STATE_BUCKET>"
   #   key          = "flowstack/infrastructure.tfstate"
   #   region       = "us-east-1"
   #   encrypt      = true
+  #   kms_key_id   = "<YOUR_STATE_KMS_KEY_ARN>"
   #   use_lockfile = true
   # }
 }
@@ -60,9 +54,10 @@ provider "aws" {
 
   default_tags {
     tags = {
-      Project     = "flowstack"
-      ManagedBy   = "terraform"
-      Environment = "demo"
+      Project            = "flowstack"
+      ManagedBy          = "terraform"
+      Environment        = var.environment
+      DataClassification = "internal"
     }
   }
 }

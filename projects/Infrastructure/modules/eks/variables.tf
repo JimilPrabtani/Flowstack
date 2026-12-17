@@ -8,6 +8,11 @@ variable "vpc_id" {
   type        = string
 }
 
+variable "vpc_cidr" {
+  description = "VPC CIDR block for internal node egress"
+  type        = string
+}
+
 variable "subnet_ids" {
   description = "Subnets for the control plane ENIs (public + private)"
   type        = list(string)
@@ -88,6 +93,28 @@ variable "public_access_cidrs" {
 
 variable "enable_secrets_encryption" {
   description = "Envelope-encrypt Kubernetes Secrets in etcd with a customer-managed KMS key"
+  type        = bool
+  default     = true
+}
+
+variable "cloudwatch_kms_key_arn" {
+  description = "KMS key ARN for encrypting EKS control plane logs"
+  type        = string
+}
+
+variable "log_retention_days" {
+  description = "CloudWatch log retention in days for EKS control plane logs"
+  type        = number
+  default     = 365
+}
+
+variable "region" {
+  description = "AWS region"
+  type        = string
+}
+
+variable "enable_cloudwatch_observability" {
+  description = "Install Amazon CloudWatch Observability EKS add-on for pod/container logs and Container Insights"
   type        = bool
   default     = true
 }

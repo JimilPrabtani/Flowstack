@@ -3,17 +3,14 @@ kind: Kustomization
 
 namespace: boutique
 
-# NOTE: secrets.yml is intentionally ABSENT from this list.
-# The boutique-secrets Secret is created out-of-band from .env by
-# ./scripts/bootstrap-secrets.sh so that no credential is ever committed.
-# See gitops/secrets.example.yml for the Sealed Secrets / External Secrets
-# migration path if you want ArgoCD to manage it natively.
+# PostgreSQL runs on Amazon RDS (provisioned by Terraform) and secrets are
+# synced from AWS Secrets Manager via External Secrets Operator.
 resources:
   - namespace.yml
   - network-policies.yml
+  - external-secrets.yml
+  - ingress.yml
   - k8s/config.yml
-  - k8s/database/statefulset.yml
-  - k8s/database/service.yml
   - k8s/backend/gateway
   - k8s/backend/service-monitor.yml
   - k8s/backend/auth
