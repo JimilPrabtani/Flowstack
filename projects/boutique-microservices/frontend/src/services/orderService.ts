@@ -7,11 +7,11 @@ export const orderService = {
     shippingAddress: any;
   }): Promise<Order> => {
     const response = await apiClient.post('/orders', orderData);
-    return response.data;
+    return response.data.data;
   },
 
   getUserOrders: async (): Promise<Order[]> => {
     const response = await apiClient.get('/orders/my-orders');
-    return response.data;
+    return response.data.data;
   },
 };

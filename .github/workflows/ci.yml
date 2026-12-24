@@ -2,10 +2,22 @@ name: Boutique CI Pipeline
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'projects/boutique-microservices/**'
+      - 'projects/Infrastructure/**'
+      - 'projects/aiops-assistant/**'
+      - 'gitops/**'
+      - 'scripts/smoke-local.mjs'
+      - '.github/workflows/ci.yml'
   push:
     branches: [main]
     paths:
       - 'projects/boutique-microservices/**'
+      - 'projects/Infrastructure/**'
+      - 'projects/aiops-assistant/**'
+      - 'gitops/**'
+      - 'scripts/smoke-local.mjs'
       - '.github/workflows/ci.yml'
 
 # Least privilege by default; individual jobs opt in to what they need.
@@ -41,6 +53,7 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
 
       # Terraform misconfiguration scanning: public API endpoints, unencrypted
       # volumes, permissive security groups.
@@ -84,7 +97,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install
         working-directory: projects/boutique-microservices/backend/services/${{ matrix.service }}
@@ -109,7 +122,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Install
         working-directory: projects/boutique-microservices/frontend
         run: npm ci
@@ -120,14 +133,69 @@ jobs:
         working-directory: projects/boutique-microservices/frontend
         run: npm run build
 
+  smoke:
+    name: Storefront smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate disposable local settings
+        working-directory: projects/boutique-microservices
+        run: |
+          {
+            printf 'POSTGRES_DB=postgres\nPOSTGRES_USER=boutique_app\nGRAFANA_ADMIN_USER=admin\n'
+            for name in POSTGRES_PASSWORD GRAFANA_ADMIN_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET; do
+              printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
+            done
+          } > .env
+      - name: Start the stack
+        working-directory: projects/boutique-microservices
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Run smoke test
+        run: node --env-file=projects/boutique-microservices/.env scripts/smoke-local.mjs
+      - name: Show container logs on failure
+        if: failure()
+        working-directory: projects/boutique-microservices
+        run: docker compose logs --tail 50
+      - name: Stop disposable stack
+        if: always()
+        working-directory: projects/boutique-microservices
+        run: docker compose down -v
+
+  validate-infrastructure:
+    name: Validate Terraform and GitOps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.2'
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.34.1'
+      - name: Validate Terraform
+        working-directory: projects/Infrastructure
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+      - name: Render GitOps manifests
+        run: kubectl kustomize gitops > /dev/null
+      - name: Check Bedrock action schemas, Lambda package and telemetry handlers
+        working-directory: projects/aiops-assistant
+        run: python3 -B scripts/test_handler.py
+
   # ---------------------------------------------------------------------------
   # Build and push (runs when GitHub OIDC variable AWS_ROLE_ARN is configured)
   # ---------------------------------------------------------------------------
   build-and-push:
     name: Build ${{ matrix.service }}
     runs-on: ubuntu-latest
-    needs: [security-scan, verify, verify-frontend]
-    if: ${{ vars.AWS_ROLE_ARN != '' }}
+    needs: [security-scan, verify, verify-frontend, smoke, validate-infrastructure]
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != '' }}
 
     # Required for GitHub OIDC — short-lived credentials in place of standing
     # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY repository secrets.
@@ -190,11 +258,11 @@ jobs:
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
-          ARGS=""
+          args=()
           if [ -n "${{ matrix.port }}" ]; then
-            ARGS="--build-arg SERVICE=${{ matrix.service }} --build-arg PORT=${{ matrix.port }}"
+            args+=(--build-arg "SERVICE=${{ matrix.service }}" --build-arg "PORT=${{ matrix.port }}")
           fi
-          docker build $ARGS \
+          docker build "${args[@]}" \
             -f "${{ matrix.context }}/${{ matrix.dockerfile }}" \
             -t "$REGISTRY/${{ matrix.service }}:$IMAGE_TAG" \
             "${{ matrix.context }}"

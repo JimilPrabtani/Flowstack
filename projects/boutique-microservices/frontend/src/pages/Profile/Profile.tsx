@@ -81,13 +81,13 @@ const Profile: React.FC = () => {
 
   const stats = [
     { label: 'Orders placed', value: orderCount === null ? '…' : String(orderCount) },
-    { label: 'Total spent', value: orderSpend === null ? '…' : formatPrice(orderSpend) },
+    { label: 'Order total', value: orderSpend === null ? '…' : formatPrice(orderSpend) },
     { label: 'Wishlist pieces', value: String(wishlistCount) },
     { label: 'In your bag', value: String(itemCount) },
   ];
 
   const links = [
-    { icon: <OrdersIcon />, label: 'Order history & invoices', body: 'Track, reorder and download', to: '/orders' },
+    { icon: <OrdersIcon />, label: 'Order history', body: 'View, reorder and download', to: '/orders' },
     { icon: <WishlistIcon />, label: 'Wishlist', body: `${wishlistCount} saved ${wishlistCount === 1 ? 'piece' : 'pieces'}`, to: '/wishlist' },
     { icon: <PersonIcon />, label: 'Shopping bag', body: `${itemCount} ${itemCount === 1 ? 'item' : 'items'} waiting`, to: '/cart' },
     { icon: <HelpIcon />, label: 'Help & contact', body: 'Shipping, returns, sizing', to: '/help' },

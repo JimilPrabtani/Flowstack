@@ -1,7 +1,7 @@
 <p align="center">
   <h1 align="center">Flowstack — DevOps, Cloud Security &amp; AIOps Playbook</h1>
   <p align="center">
-    An end-to-end cloud e-commerce storefront template ready for production on AWS EKS, Amazon RDS, AWS Secrets Manager, AWS WAF, and an AI operations/security assistant (Kira).
+    A DevSecOps portfolio project that ships a working demo storefront locally and provides an AWS reference deployment with EKS, RDS, Secrets Manager, WAF, and a read-only Bedrock operations assistant.
     <br />
     Demo storefront: <b>Atelier</b>, a minimal clothing store template you can rebrand in <code>projects/boutique-microservices/frontend/src/config/store.ts</code>.
   </p>
@@ -28,14 +28,21 @@
 
 ---
 
-## 1. What This Project Includes
+## Try the portfolio demo
 
-Flowstack gives you a complete, security-hardened online store template with automated deployment and monitoring:
+1. [Start Atelier locally](LOCAL-RUN.md), open `http://localhost:3000`, and register a demo account.
+2. Pick a product, place a demo order, and open **My orders** to see the saved order and download its summary.
+3. Open Prometheus at `http://localhost:9090/targets` to see the five API scrape targets. Grafana runs at `http://localhost:3007`.
+4. Run `node scripts/smoke-local.mjs` from the repo root with Node.js 22+ to repeat the storefront, API, and monitoring checks used in CI.
+
+The demo uses seeded products and records unpaid orders for demonstration. The AWS runbook covers the separate deployment to EKS, RDS, and Kira.
+
+## 1. What This Project Includes
 
 - **6-service storefront app** (`frontend`, `gateway`, `auth`, `product-service`, `orders`, `user-service`) built with React, Node.js/TypeScript, and PostgreSQL.
 - **Public HTTPS storefront** protected by an **AWS Application Load Balancer (ALB)**, **ACM TLS certificate**, and **AWS WAF** (blocks SQL injection, common web attacks, bad IPs, and traffic floods).
 - **Managed cloud database & secrets** on **Amazon RDS for PostgreSQL** (encrypted, private network, SSL required) and **AWS Secrets Manager** synced into Kubernetes automatically by **External Secrets Operator**.
-- **Full AWS security monitoring & detection** enabled in Terraform: **CloudTrail**, **GuardDuty** (including EKS Audit + Runtime Monitoring + EBS Malware Protection), **Security Hub**, **AWS Config**, **Amazon Inspector**, **Amazon Detective**, **IAM Access Analyzer**, **Route 53 DNS Firewall**, **AWS Backup**, and real-time **CloudWatch + EventBridge + SNS** alerts.
+- **AWS security monitoring & detection** configured in Terraform: **CloudTrail**, **GuardDuty** (including EKS Audit + Runtime Monitoring + EBS Malware Protection), **Security Hub**, **AWS Config**, **Amazon Inspector**, **Amazon Detective**, **IAM Access Analyzer**, **Route 53 DNS Firewall**, **AWS Backup**, and real-time **CloudWatch + EventBridge + SNS** alerts.
 - **GitOps & CI/CD** using **GitHub Actions (OIDC — no permanent AWS keys)**, **Trivy**, **Gitleaks**, **Semgrep**, **Checkov**, **Amazon ECR**, and **ArgoCD**.
 - **AIOps + SecOps assistant (Kira)** powered by **AWS Bedrock**, able to read logs, metrics, EKS health, GuardDuty/Security Hub findings, and CloudTrail events.
 
@@ -138,7 +145,7 @@ Every AWS security control in this repository follows the **7 AWS Well-Architect
 
 Everything runs on your laptop for testing and customization.
 
-**Windows quick start:** double-click `start-local.bat` in the repo root (or run `.\scripts\start-local.ps1 -OpenBrowser`). Stop with `stop-local.bat`. Full notes: [LOCAL-RUN.md](LOCAL-RUN.md). After changing frontend code, run `.\scripts\start-local.ps1 -RebuildFrontend`.
+**Windows quick start:** double-click `start-local.bat` in the repo root (or run `.\scripts\start-local.ps1 -OpenBrowser`). Stop with `stop-local.bat`. Full notes: [LOCAL-RUN.md](LOCAL-RUN.md). Run the same launcher after changing frontend or API code.
 
 ### Step 1 — Clone your repository
 
@@ -158,13 +165,11 @@ Every password and secret comes from `.env` (which is gitignored). Services refu
 
 **macOS / Linux:**
 ```bash
-cd projects/boutique-microservices
-cp .env.example .env
+cp projects/boutique-microservices/.env.example projects/boutique-microservices/.env
 
-# Generate three DIFFERENT secrets and paste them into .env
-openssl rand -base64 48   # -> POSTGRES_PASSWORD
-openssl rand -base64 48   # -> JWT_ACCESS_SECRET
-openssl rand -base64 48   # -> JWT_REFRESH_SECRET
+# Run this four times. Set each value independently in .env.
+# POSTGRES_PASSWORD, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, GRAFANA_ADMIN_PASSWORD
+openssl rand -hex 32
 ```
 
 > `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` must be different values and at least 32 characters long.
@@ -173,8 +178,7 @@ openssl rand -base64 48   # -> JWT_REFRESH_SECRET
 
 ```bash
 cd projects/boutique-microservices
-docker compose down -v
-docker compose up -d --build
+docker compose up --build --wait
 ```
 
 ### Step 4 — Verify local services
@@ -200,8 +204,8 @@ curl http://localhost:3000/healthz     # frontend -> {"status":"ok"}
 |---|---|---|
 | `required variable POSTGRES_PASSWORD is missing` | `.env` not created | Run Step 2 above |
 | `JWT_ACCESS_SECRET must be at least 32 characters` | Placeholder left in `.env` | Re-run `./scripts/setup-local-env.ps1 -Force` |
-| 500 error on login/register | Old database volume | Run `docker compose down -v && docker compose up -d` |
-| Blank page at `localhost:3000` | Frontend build missing | Run `.\scripts\start-local.ps1 -RebuildFrontend` |
+| 500 error on login/register | Database setup or credentials | Check `docker compose logs postgres auth`. The reset in [LOCAL-RUN.md](LOCAL-RUN.md) erases demo data. |
+| Blank page at `localhost:3000` | Frontend build or gateway error | Run `docker compose up --build --wait` and check `docker compose logs frontend gateway`. |
 
 ---
 
@@ -279,7 +283,7 @@ If you provided `security_alert_email`, open your inbox and click **Confirm subs
 
 1. Push your updated repo to `main` (or go to **GitHub → Actions → Boutique CI Pipeline → Run workflow**).
 2. GitHub Actions authenticates with AWS via OIDC, runs Gitleaks and Trivy security scans, builds all 6 images, scans them before pushing to ECR, and commits the updated image tags to `gitops/k8s/`.
-3. Pull the updated tags locally:
+3. Pull the updated tags locally. The workflow runs the Docker smoke test and validates Terraform and Kustomize before publishing.
    ```bash
    git pull
    ```
@@ -312,7 +316,8 @@ Run the one-time Kubernetes Job that connects to your private RDS PostgreSQL ins
 
 ```bash
 kubectl apply -f gitops/k8s/database/restore-job.yml
-kubectl logs -n boutique -l job-name=boutique-db-restore -f
+kubectl wait -n boutique --for=condition=complete job/boutique-db-restore --timeout=300s
+kubectl logs -n boutique job/boutique-db-restore
 ```
 
 ### Step 8 — Point your domain DNS to the public ALB

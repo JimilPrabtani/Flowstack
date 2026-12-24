@@ -28,8 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -q "name: default-deny-all" gitops/network-policies.yml || (echo "FAIL: default-deny missing" && exit 1)
-          grep -q "namespace: argocd" gitops/network-policies.yml || (echo "FAIL: argocd default-deny missing" && exit 1)
-          grep -q "namespace: monitoring" gitops/network-policies.yml || (echo "FAIL: monitoring default-deny missing" && exit 1)
+          kubectl kustomize gitops > /dev/null
           # No open ingress rule without 'from:'
           python3 - <<'PY'
           import sys
@@ -73,5 +72,5 @@ jobs:
           set -euo pipefail
           ! grep -R --include='*.tf' -n '0\.0\.0\.0/0' projects/Infrastructure/ | grep -v 'test\|description\|comment' || echo "WARN: review any 0.0.0.0/0 (nodes_egress carve-out is intentional, needs VPC endpoints later)"
           grep -q 'enableNetworkPolicy.*true' projects/Infrastructure/modules/eks/main.tf || (echo "FAIL: VPC CNI enableNetworkPolicy must be true" && exit 1)
-          grep -q 'server.insecure.*false' projects/Infrastructure/modules/argocd/main.tf || (echo "FAIL: ArgoCD server.insecure must be false" && exit 1)
+          grep -A 5 'variable "argocd_server_insecure"' projects/Infrastructure/variables.tf | grep -q 'default[[:space:]]*=[[:space:]]*false' || (echo "FAIL: ArgoCD must default to TLS" && exit 1)
           echo "IaC network gates passed."

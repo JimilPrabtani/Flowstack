@@ -97,28 +97,35 @@ INSERT INTO categories (id, name, description) VALUES
 ('10000000-0000-0000-0000-000000000002', 'Accessories', 'Luxury accessories and fashion items'),
 ('10000000-0000-0000-0000-000000000003', 'Bags', 'Designer handbags and tote bags'),
 ('10000000-0000-0000-0000-000000000004', 'Outerwear', 'Coats and jackets'),
-('10000000-0000-0000-0000-000000000005', 'Shoes', 'Designer footwear and heels');
+('10000000-0000-0000-0000-000000000005', 'Shoes', 'Designer footwear and heels')
+ON CONFLICT DO NOTHING;
 
-INSERT INTO products (id, name, slug, description, short_description, sku, brand, category_id, price, compare_price, inventory_quantity, is_featured) VALUES
-(gen_random_uuid(), 'Silk Evening Gown', 'silk-evening-gown',
+INSERT INTO products (id, name, slug, description, short_description, sku, brand, category_id, price, compare_price, inventory_quantity, is_featured)
+SELECT seed.id::uuid, seed.name, seed.slug, seed.description, seed.short_description, seed.sku, seed.brand,
+       seed.category_id::uuid, seed.price, seed.compare_price, seed.inventory_quantity, seed.is_featured
+FROM (VALUES
+('20000000-0000-0000-0000-000000000001', 'Silk Evening Gown', 'silk-evening-gown',
 'Beautiful floor-length gown crafted from premium silk', 'Luxurious silk evening gown', 'LEG-001', 'LUXE BOUTIQUE',
 '10000000-0000-0000-0000-000000000001', 1899.00, 2299.00, 15, true),
 
-(gen_random_uuid(), 'Cashmere Coat', 'cashmere-coat',
+('20000000-0000-0000-0000-000000000002', 'Cashmere Coat', 'cashmere-coat',
 'Elegant wool and cashmere blend coat for winter', 'Warm luxury coat', 'COAT-001', 'LUXE BOUTIQUE',
 '10000000-0000-0000-0000-000000000004', 899.00, 1200.00, 20, true),
 
-(gen_random_uuid(), 'Leather Handbag', 'leather-handbag',
+('20000000-0000-0000-0000-000000000003', 'Leather Handbag', 'leather-handbag',
 'Premium Italian leather tote bag', 'Luxury leather tote', 'BAG-001', 'LUXE BOUTIQUE',
 '10000000-0000-0000-0000-000000000003', 599.00, 799.00, 25, true),
 
-(gen_random_uuid(), 'Diamond Necklace', 'diamond-necklace',
+('20000000-0000-0000-0000-000000000004', 'Diamond Necklace', 'diamond-necklace',
 'Stunning diamond pendant necklace', 'Elegant diamond jewelry', 'JWL-001', 'LUXE BOUTIQUE',
 '10000000-0000-0000-0000-000000000004', 2999.00, 3999.00, 10, true),
 
-(gen_random_uuid(), 'Designer Heels', 'designer-heels',
+('20000000-0000-0000-0000-000000000005', 'Designer Heels', 'designer-heels',
 'Elegant stiletto heels in premium leather', 'Luxury high heels', 'SHOES-001', 'LUXE BOUTIQUE',
-'10000000-0000-0000-0000-000000000005', 499.00, 699.00, 18, true);
+'10000000-0000-0000-0000-000000000005', 499.00, 699.00, 18, true)
+) AS seed(id, name, slug, description, short_description, sku, brand, category_id, price, compare_price, inventory_quantity, is_featured)
+WHERE NOT EXISTS (SELECT FROM products WHERE products.sku = seed.sku)
+ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================
 -- ORDERS DB

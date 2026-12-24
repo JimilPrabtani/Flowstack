@@ -21,6 +21,7 @@ import {
   ArrowForward as ArrowIcon,
 } from '@mui/icons-material';
 import { orderService } from '../../services/orderService';
+import { productService } from '../../services/productService';
 import { Order } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
@@ -29,7 +30,8 @@ import { palette } from '../../theme';
 import LoadingSkeleton from '../../components/common/LoadingSkeleton';
 
 const statusMeta: Record<string, { label: string; bg: string; color: string }> = {
-  pending: { label: 'Processing', bg: palette.surfaceStrong, color: palette.ink },
+  pending: { label: 'Pending', bg: palette.surfaceStrong, color: palette.ink },
+  confirmed: { label: 'Confirmed', bg: palette.surfaceStrong, color: palette.ink },
   processing: { label: 'Processing', bg: palette.surfaceStrong, color: palette.ink },
   shipped: { label: 'Shipped', bg: palette.ink, color: '#ffffff' },
   delivered: { label: 'Delivered', bg: palette.paper, color: palette.ink },
@@ -45,9 +47,9 @@ const downloadInvoice = (order: Order) => {
     (item) =>
       `<tr><td>${esc(item.product?.name ?? item.productId)}</td><td>${item.quantity}</td><td>${formatPrice(item.price)}</td><td>${formatPrice(item.price * item.quantity)}</td></tr>`,
   );
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${order.id}</title>
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Order ${order.id}</title>
 <style>body{font-family:Arial,sans-serif;color:#161613;padding:40px;max-width:720px;margin:auto}table{width:100%;border-collapse:collapse;margin:24px 0}td,th{padding:10px;text-align:left}tbody tr:nth-child(even){background:#f4f3ef}h1{font-size:28px}h2{font-size:16px;margin-top:32px}</style></head>
-<body><h1>${storeConfig.name}</h1><p>Invoice for order #${order.id.slice(-8)}<br>Placed ${new Date(order.createdAt).toLocaleDateString()}</p>
+<body><h1>${storeConfig.name}</h1><p>Demo order #${order.id.slice(-8)}<br>Placed ${new Date(order.createdAt).toLocaleDateString()}</p>
 <h2>Ship to</h2><p>${esc(addr.street)}<br>${esc(addr.city)}${addr.state ? `, ${esc(addr.state)}` : ''} ${esc(addr.zipCode)}<br>${esc(addr.country)}</p>
 <table><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr>${lines.join('')}
 <tr><td colspan="3"><strong>Order total</strong></td><td><strong>${formatPrice(order.totalAmount)}</strong></td></tr></table>
@@ -56,7 +58,7 @@ const downloadInvoice = (order: Order) => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `invoice-${order.id.slice(-8)}.html`;
+  a.download = `order-${order.id.slice(-8)}.html`;
   a.click();
   URL.revokeObjectURL(url);
 };
@@ -103,12 +105,18 @@ const Orders: React.FC = () => {
     [orders],
   );
 
-  const handleReorder = (order: Order) => {
-    order.items.forEach((item) => {
-      if (item.product) addItem(item.product, { quantity: item.quantity });
+  const handleReorder = async (order: Order) => {
+    const products = await Promise.allSettled(order.items.map((item) => productService.getById(item.productId)));
+    let added = 0;
+    products.forEach((result, index) => {
+      if (result.status !== 'fulfilled' || result.value.inventory < 1) return;
+      addItem(result.value, { quantity: order.items[index].quantity });
+      added += 1;
     });
-    setSnackbar('Previous order added to your bag');
-    openCart();
+    setSnackbar(added === products.length
+      ? 'Previous order added to your bag'
+      : 'Some items from this order are unavailable');
+    if (added > 0) openCart();
   };
 
   if (!user) {
@@ -143,7 +151,7 @@ const Orders: React.FC = () => {
 
       {justPlaced && (
         <Alert severity="success" sx={{ mb: 3 }} onClose={dismissPlaced}>
-          Order placed, thank you. A confirmation is on its way to {user.email}.
+          Demo order placed. Your order details are below.
         </Alert>
       )}
       {error && (
@@ -159,7 +167,7 @@ const Orders: React.FC = () => {
             No orders yet
           </Typography>
           <Typography variant="body1" color="text.secondary" paragraph sx={{ maxWidth: '44ch', mx: 'auto' }}>
-            When you place an order, its tracking, items and invoice will live right here.
+            Your demo orders and downloadable order summaries will appear here.
           </Typography>
           <Button variant="contained" size="large" component={RouterLink} to="/products" endIcon={<ArrowIcon />}>
             Start shopping
@@ -170,7 +178,6 @@ const Orders: React.FC = () => {
           {orders.map((order) => {
             const meta = statusMeta[order.status] ?? statusMeta.pending;
             const total = typeof order.totalAmount === 'string' ? parseFloat(order.totalAmount) : order.totalAmount;
-            const deliveryDate = new Date(new Date(order.createdAt).getTime() + 5 * 24 * 60 * 60 * 1000);
             return (
               <Box key={order.id} sx={{ border: `1px solid ${palette.line}`, p: { xs: 2, sm: 2.75 } }}>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
@@ -181,9 +188,6 @@ const Orders: React.FC = () => {
                     <Typography variant="body2" color="text.secondary">
                       Placed{' '}
                       {new Date(order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
-                      {order.status !== 'cancelled' && order.status !== 'delivered' && (
-                        <> · Estimated delivery {deliveryDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</>
-                      )}
                     </Typography>
                   </Box>
                   <Chip
@@ -247,7 +251,7 @@ const Orders: React.FC = () => {
 
                 <Box sx={{ display: 'flex', gap: 1.25, mt: 2, flexWrap: 'wrap' }}>
                   <Button variant="outlined" size="small" startIcon={<DownloadIcon />} onClick={() => downloadInvoice(order)} sx={{ minHeight: 40 }}>
-                    Download invoice
+                    Download order summary
                   </Button>
                   {order.status !== 'cancelled' && (
                     <Button variant="contained" size="small" startIcon={<ReorderIcon />} onClick={() => handleReorder(order)} sx={{ minHeight: 40 }}>

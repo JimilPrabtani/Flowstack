@@ -7,7 +7,6 @@ import {
   Button,
   Grid,
   IconButton,
-  TextField,
   Alert,
   Snackbar,
 } from '@mui/material';
@@ -21,17 +20,13 @@ import {
 import { useCart } from '../../contexts/CartContext';
 import { Product } from '../../types';
 import { productService } from '../../services/productService';
-import { storeConfig, formatPrice } from '../../config/store';
+import { formatPrice } from '../../config/store';
 import { palette } from '../../theme';
-import { AppliedPromo, loadPromo, savePromo, validatePromo } from '../../utils/promo';
 import ProductCard from '../../components/common/ProductCard';
 import Reveal from '../../components/common/Reveal';
 
 const Cart: React.FC = () => {
   const { items, total, itemCount, removeItem, updateQuantity, clearCart } = useCart();
-  const [promoInput, setPromoInput] = useState('');
-  const [promo, setPromo] = useState<AppliedPromo | null>(() => loadPromo());
-  const [promoError, setPromoError] = useState('');
   const [suggestions, setSuggestions] = useState<Product[]>([]);
   const [snackbar, setSnackbar] = useState('');
 
@@ -47,33 +42,6 @@ const Cart: React.FC = () => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.length]);
-
-  const subtotal = total;
-  const discount = promo ? (subtotal * promo.percent) / 100 : 0;
-  const afterDiscount = subtotal - discount;
-  const freeShipping = afterDiscount >= storeConfig.freeShippingThreshold;
-  const shipping = items.length === 0 || freeShipping ? 0 : storeConfig.standardShipping;
-  const tax = afterDiscount * storeConfig.taxRate;
-  const grandTotal = afterDiscount + shipping + tax;
-  const away = Math.max(0, storeConfig.freeShippingThreshold - afterDiscount);
-
-  const applyPromo = () => {
-    if (!promoInput.trim()) return;
-    const valid = validatePromo(promoInput);
-    if (!valid) {
-      setPromoError(`“${promoInput.trim()}” is not a valid code. Try ${Object.keys(storeConfig.promoCodes)[0]} for this demo.`);
-      return;
-    }
-    setPromo(valid);
-    savePromo(valid);
-    setPromoError('');
-    setPromoInput('');
-  };
-
-  const removePromo = () => {
-    setPromo(null);
-    savePromo(null);
-  };
 
   const handleRemove = (cartKey: string, name: string) => {
     removeItem(cartKey);
@@ -136,7 +104,7 @@ const Cart: React.FC = () => {
         Your bag
       </Typography>
       <Typography variant="body1" color="text.secondary" sx={{ mb: 3.5 }}>
-        {itemCount} {itemCount === 1 ? 'item' : 'items'} · {away > 0 ? `${formatPrice(away)} away from free shipping` : 'free shipping unlocked'}
+        {itemCount} {itemCount === 1 ? 'item' : 'items'}
       </Typography>
 
       <Grid container spacing={{ xs: 3, md: 5 }}>
@@ -216,7 +184,6 @@ const Cart: React.FC = () => {
               variant="text"
               onClick={() => {
                 clearCart();
-                removePromo();
                 setSnackbar('Bag cleared');
               }}
               sx={{ color: palette.sale }}
@@ -249,69 +216,13 @@ const Cart: React.FC = () => {
               Order summary
             </Typography>
 
-            {away > 0 ? (
-              <Typography variant="body2" sx={{ mb: 1 }}>
-                Add <strong>{formatPrice(away)}</strong> more for free shipping
-              </Typography>
-            ) : (
-              <Typography variant="body2" sx={{ mb: 1, fontWeight: 600 }}>
-                Free shipping unlocked
-              </Typography>
-            )}
-            <Box sx={{ height: 4, backgroundColor: palette.surfaceStrong, mb: 2.5, overflow: 'hidden' }}>
-              <Box sx={{ height: '100%', width: `${Math.min(100, (afterDiscount / storeConfig.freeShippingThreshold) * 100)}%`, backgroundColor: palette.ink, transition: 'width 450ms ease' }} />
-            </Box>
-
-            {promo ? (
-              <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, backgroundColor: palette.paper, px: 1.5, py: 1.25 }}>
-                <Typography variant="body2">
-                  <strong>{promo.code}</strong> · {promo.percent}% off applied
-                </Typography>
-                <Button size="small" onClick={removePromo} sx={{ minHeight: 44 }}>
-                  Remove
-                </Button>
-              </Box>
-            ) : (
-              <Box sx={{ mb: 1.5 }}>
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    value={promoInput}
-                    onChange={(e) => {
-                      setPromoInput(e.target.value);
-                      setPromoError('');
-                    }}
-                    onKeyDown={(e) => e.key === 'Enter' && applyPromo()}
-                    placeholder="Promo code"
-                    aria-label="Promo code"
-                    error={Boolean(promoError)}
-                  />
-                  <Button variant="outlined" onClick={applyPromo} disabled={!promoInput.trim()} sx={{ whiteSpace: 'nowrap' }}>
-                    Apply
-                  </Button>
-                </Box>
-                {promoError && (
-                  <Typography variant="caption" role="alert" sx={{ color: palette.sale, display: 'block', mt: 0.75 }}>
-                    {promoError}
-                  </Typography>
-                )}
-              </Box>
-            )}
-
-            {summaryRow('Subtotal', formatPrice(subtotal))}
-            {promo && summaryRow(`Discount (${promo.code})`, `−${formatPrice(discount)}`)}
-            {summaryRow('Shipping (standard)', shipping === 0 ? 'Free' : formatPrice(shipping))}
-            {summaryRow(`Estimated tax (${Math.round(storeConfig.taxRate * 100)}%)`, formatPrice(tax))}
-            <Box sx={{ borderTop: `1px solid ${palette.line}`, mt: 1.5, pt: 1.5 }}>
-              {summaryRow('Total', formatPrice(grandTotal), true)}
-            </Box>
+            {summaryRow('Order total', formatPrice(total), true)}
 
             <Button variant="contained" size="large" fullWidth component={RouterLink} to="/checkout" endIcon={<ArrowIcon />} sx={{ mt: 2 }}>
               Checkout
             </Button>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 1.5 }}>
-              Secure checkout · {storeConfig.returnDays}-day free returns
+              Demo order. No payment is collected.
             </Typography>
           </Box>
         </Grid>

@@ -322,5 +322,5 @@ flowchart TD
 | `gitops/argo-cd.yml` | Stage 5 | ArgoCD application definition |
 | `gitops/k8s/` | Stage 5 | All Kubernetes manifests |
 | `gitops/k8s/backend/service-monitor.yml` | Stage 6 | Prometheus scrape config |
-| `gitops/k8s/grafana-dashboard.yml` | Stage 6 | Pre-loaded Grafana dashboard |
+| `gitops/k8s/boutique-microservices.json` | Stage 6 | Pre-loaded Grafana dashboard |
 | `projects/aiops-assistant/` | Stage 7 | Kira — AIOps Bedrock Agent |

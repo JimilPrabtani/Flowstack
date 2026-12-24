@@ -56,7 +56,7 @@ services:
   # PostgreSQL
   # ---------------------------------------------------------------------------
   postgres:
-    image: postgres:15.10-alpine
+    image: postgres:15.20-alpine
     container_name: boutique-postgres
     <<: *common-security
     # postgres:15-alpine runs as uid/gid 70 (999 is the Debian image).
@@ -84,7 +84,7 @@ services:
     networks:
       - boutique-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -93,7 +93,7 @@ services:
   # Observability
   # ---------------------------------------------------------------------------
   prometheus:
-    image: prom/prometheus:v2.53.0
+    image: prom/prometheus:v3.13.7
     container_name: boutique-prometheus
     <<: *common-security
     user: "65534:65534"
@@ -103,6 +103,11 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
@@ -110,7 +115,7 @@ services:
       - boutique-network
 
   grafana:
-    image: grafana/grafana:11.1.0
+    image: grafana/grafana:12.4.17
     container_name: boutique-grafana
     <<: *common-security
     user: "472:472"
@@ -122,9 +127,17 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
     volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/provisioning/datasources/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./grafana/provisioning/dashboards/boutique.yml:/etc/grafana/provisioning/dashboards/boutique.yml:ro
+      - ../../gitops/k8s/boutique-microservices.json:/var/lib/grafana/dashboards/boutique-microservices.json:ro
       - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     networks:
       - boutique-network
     depends_on:
@@ -233,7 +246,8 @@ services:
   # Frontend
   # ---------------------------------------------------------------------------
   frontend:
-    image: nginx:1.27.3-alpine
+    build:
+      context: ./frontend
     container_name: boutique-frontend
     <<: *common-security
     # Run as the unprivileged nginx user (101 in nginx:alpine), matching
@@ -258,19 +272,17 @@ services:
           cpus: '0.05'
           memory: 64M
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/healthz"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
-    volumes:
-      - ./frontend/build:/usr/share/nginx/html:ro
-      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     # nginx.conf now listens on 8080 so the container can run unprivileged.
     ports:
       - "127.0.0.1:3000:8080"
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
     networks:
       - boutique-network
 

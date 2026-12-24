@@ -14,6 +14,7 @@
 set -euo pipefail
 
 REGION="${AWS_REGION:-us-east-1}"
+MODEL_ID="${BEDROCK_MODEL_ID:-qwen.qwen3-32b-v1:0}"
 NAME_PREFIX="${NAME_PREFIX:-flowstack}"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 AGENT_ROLE_NAME="${NAME_PREFIX}-bedrock-agent-role"
@@ -54,8 +55,8 @@ You are calm, methodical, and data-driven. Never guess — always query evidence
 
 You have 5 tools:
 - fetch_logs (CloudWatch Logs for EKS pods, control plane, CloudTrail, and WAF)
-- fetch_metrics (Prometheus performance metrics)
-- fetch_service_health (EKS cluster, node groups, deployments, and pod restarts)
+- fetch_metrics (CloudWatch performance metrics and EKS Container Insights)
+- fetch_service_health (EKS cluster, node groups, and namespace running pod count)
 - fetch_security_findings (Amazon GuardDuty & AWS Security Hub HIGH/CRITICAL findings)
 - fetch_cloudtrail_events (AWS CloudTrail management API audit history)
 
@@ -73,30 +74,45 @@ EXISTING_AGENT_ID=$(aws bedrock-agent list-agents \
 if [ -n "$EXISTING_AGENT_ID" ] && [ "$EXISTING_AGENT_ID" != "None" ]; then
   AGENT_ID="$EXISTING_AGENT_ID"
   echo "  ✓ Agent already exists: $AGENT_ID"
+  aws bedrock-agent update-agent \
+    --agent-id "$AGENT_ID" --agent-name "$AGENT_NAME" \
+    --agent-resource-role-arn "$AGENT_ROLE_ARN" --foundation-model "$MODEL_ID" \
+    --instruction "$AGENT_INSTRUCTION" --region "$REGION" >/dev/null
 else
   AGENT_ID=$(aws bedrock-agent create-agent \
     --agent-name "$AGENT_NAME" \
     --agent-resource-role-arn "$AGENT_ROLE_ARN" \
-    --foundation-model "qwen.qwen3-32b-v1:0" \
+    --foundation-model "$MODEL_ID" \
     --instruction "$AGENT_INSTRUCTION" \
     --region "$REGION" \
     --query 'agent.agentId' --output text)
   echo "  ✓ Agent created: $AGENT_ID"
-  echo "  Waiting 5s for agent to initialise..."
-  sleep 5
 fi
 
 echo ""
 echo "[2/2] Attaching action groups and preparing agent..."
 
-python3 - <<PYEOF
-import boto3, sys
+wait_for_status() {
+  local expected="$1" status
+  for ((attempt=0; attempt<30; attempt++)); do
+    status=$(aws bedrock-agent get-agent --agent-id "$AGENT_ID" --region "$REGION" --query agent.agentStatus --output text)
+    case "$status" in
+      "$expected") return 0 ;;
+      FAILED|DELETING) echo "Agent entered $status. Check aws bedrock-agent get-agent for details." >&2; return 1 ;;
+    esac
+    sleep 5
+  done
+  echo "Agent timed out waiting for $expected; last status was $status." >&2
+  return 1
+}
 
-region = "$REGION"
-agent_id = "$AGENT_ID"
-account_id = "$ACCOUNT_ID"
-script_dir = "$SCRIPT_DIR"
-func_name = "$FUNC"
+wait_for_status NOT_PREPARED
+python3 - "$REGION" "$AGENT_ID" "$ACCOUNT_ID" "$SCRIPT_DIR" "$FUNC" <<'PYEOF'
+import boto3
+import sys
+from pathlib import Path
+
+region, agent_id, account_id, script_dir, func_name = sys.argv[1:]
 
 client = boto3.client("bedrock-agent", region_name=region)
 
@@ -109,12 +125,12 @@ action_groups = [
     {
         "name": "fetch_metrics",
         "schema": "fetch_metrics.json",
-        "desc": "Retrieve Prometheus performance metrics (CPU, memory, restarts, replicas)",
+        "desc": "Retrieve CloudWatch and Container Insights metrics",
     },
     {
         "name": "fetch_service_health",
         "schema": "fetch_health.json",
-        "desc": "Check live health status of EKS cluster, node groups, and crashing pods",
+        "desc": "Check EKS cluster health, node groups, and namespace running pod telemetry",
     },
     {
         "name": "fetch_security_findings",
@@ -128,29 +144,27 @@ action_groups = [
     },
 ]
 
-existing = client.list_agent_action_groups(agentId=agent_id, agentVersion="DRAFT")
-existing_names = [ag["actionGroupName"] for ag in existing.get("actionGroupSummaries", [])]
+groups = client.get_paginator("list_agent_action_groups").paginate(agentId=agent_id, agentVersion="DRAFT")
+existing = {group["actionGroupName"]: group["actionGroupId"]
+            for page in groups for group in page["actionGroupSummaries"]}
+func_arn = f"arn:aws:lambda:{region}:{account_id}:function:{func_name}"
 
-for ag in action_groups:
-    if ag["name"] in existing_names:
-        print(f"  ✓ {ag['name']} (already exists)")
-        continue
-    with open(f"{script_dir}/schemas/{ag['schema']}") as f:
-        schema_content = f.read()
-    func_arn = f"arn:aws:lambda:{region}:{account_id}:function:{func_name}"
-    try:
-        client.create_agent_action_group(
-            agentId=agent_id,
-            agentVersion="DRAFT",
-            actionGroupName=ag["name"],
-            description=ag["desc"],
-            actionGroupExecutor={"lambda": func_arn},
-            apiSchema={"payload": schema_content},
-        )
-        print(f"  ✓ {ag['name']}")
-    except Exception as e:
-        print(f"  ✗ {ag['name']}: {e}", file=sys.stderr)
-        sys.exit(1)
+for group in action_groups:
+    name = group["name"]
+    config = {
+        "agentId": agent_id,
+        "agentVersion": "DRAFT",
+        "actionGroupName": name,
+        "description": group["desc"],
+        "actionGroupState": "ENABLED",
+        "actionGroupExecutor": {"lambda": func_arn},
+        "apiSchema": {"payload": (Path(script_dir) / "schemas" / group["schema"]).read_text(encoding="utf-8")},
+    }
+    if name in existing:
+        client.update_agent_action_group(actionGroupId=existing[name], **config)
+    else:
+        client.create_agent_action_group(**config)
+    print(f"  Ready: {name}")
 PYEOF
 
 echo ""
@@ -159,6 +173,7 @@ aws bedrock-agent prepare-agent \
   --agent-id "$AGENT_ID" \
   --region "$REGION" \
   --query 'agentStatus' --output text
+wait_for_status PREPARED
 
 echo ""
 echo "Done! Agent ID: $AGENT_ID (Alias: TSTALIASID)"

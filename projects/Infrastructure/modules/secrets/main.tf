@@ -21,10 +21,10 @@ resource "aws_secretsmanager_secret_version" "boutique" {
     POSTGRES_PORT      = tostring(var.db_port)
     JWT_ACCESS_SECRET  = var.jwt_access_secret
     JWT_REFRESH_SECRET = var.jwt_refresh_secret
-    AUTH_DB_URL        = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/auth_db?sslmode=require"
-    PRODUCTS_DB_URL    = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/products_db?sslmode=require"
-    ORDERS_DB_URL      = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/orders_db?sslmode=require"
-    USERS_DB_URL       = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/users_db?sslmode=require"
+    AUTH_DB_URL        = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/auth_db?sslmode=verify-full"
+    PRODUCTS_DB_URL    = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/products_db?sslmode=verify-full"
+    ORDERS_DB_URL      = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/orders_db?sslmode=verify-full"
+    USERS_DB_URL       = "postgresql://${urlencode(var.db_username)}:${urlencode(var.db_password)}@${var.db_host}:${var.db_port}/users_db?sslmode=verify-full"
   })
 
   lifecycle {

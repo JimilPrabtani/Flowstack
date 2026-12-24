@@ -31,6 +31,7 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -61,8 +62,9 @@ jobs:
           ! grep -R --include='*.py' --include='*.sh' --include='*.md' -n "AWS_ACCESS_KEY_ID.*=\|AWS_SECRET_ACCESS_KEY.*=" projects/aiops-assistant/ | grep -v example | grep -v "DELETE\|long-lived" || echo "WARN: review any long-lived key usage in aiops-assistant (prefer SSO/role)"
           # CI must use OIDC vars, not secrets for role ARN
           ! grep -n "role-to-assume:.*secrets\." .github/workflows/ci.yml || (echo "FAIL: use vars.AWS_ROLE_ARN, not secrets" && exit 1)
-          # ArgoCD must ignore boutique-secrets diff
-          grep -q "boutique-secrets" gitops/argo-cd.yml || (echo "FAIL: argo-cd ignoreDifferences for boutique-secrets missing" && exit 1)
+          # The operator owns and refreshes the generated Kubernetes Secret.
+          grep -q 'kind: ExternalSecret' gitops/external-secrets.yml
+          grep -q 'creationPolicy: Owner' gitops/external-secrets.yml
           grep -q "automountServiceAccountToken: false" gitops/k8s/backend/base/deployment.yml || (echo "FAIL: automountServiceAccountToken false missing" && exit 1)
           echo "Identity gates passed."
 

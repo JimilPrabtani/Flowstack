@@ -9,7 +9,7 @@
     "/fetch_cloudwatch_logs": {
       "get": {
         "summary": "Fetch application logs from CloudWatch",
-        "description": "Searches CloudWatch Logs for entries matching a filter pattern within a time range. Use this when the user asks about errors, exceptions, warnings, or any application-level issues visible in logs. Available log groups: /eks/boutique/pods (us-east-1) for pod-level application logs from the boutique microservices (orders, auth, gateway, frontend, products), /aws/eks/eks-cluster/cluster (us-east-1) for Kubernetes control plane logs, /app/production (eu-north-1) for synthetic demo logs.",
+        "description": "Searches permitted CloudWatch log groups for a filter pattern. Omit the group to query the configured EKS Container Insights application logs.",
         "operationId": "fetch_cloudwatch_logs",
         "parameters": [
           {
@@ -23,8 +23,8 @@
             "name": "log_group_name",
             "in": "query",
             "required": false,
-            "description": "The CloudWatch Log Group name. Use /eks/boutique/pods for boutique microservice pod logs. Use /aws/eks/eks-cluster/cluster for Kubernetes control plane logs. Use /app/production for synthetic demo logs.",
-            "schema": { "type": "string", "default": "/eks/boutique/pods" }
+            "description": "The CloudWatch log group name. Typical groups are /aws/containerinsights/<cluster>/application and /aws/eks/<cluster>/cluster. Omit this to use the configured application log group.",
+            "schema": { "type": "string" }
           },
           {
             "name": "hours_back",
@@ -37,8 +37,8 @@
             "name": "region",
             "in": "query",
             "required": false,
-            "description": "AWS region where the logs are stored. Use us-east-1 for EKS pod logs (/eks/boutique/pods) and control plane logs (/aws/eks/eks-cluster/cluster). Use eu-north-1 for synthetic demo logs (/app/production).",
-            "schema": { "type": "string", "default": "us-east-1" }
+            "description": "AWS region where the permitted log group is stored. Omit this to use the Lambda region.",
+            "schema": { "type": "string" }
           }
         ],
         "responses": {

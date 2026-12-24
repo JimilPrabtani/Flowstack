@@ -6,56 +6,15 @@ parsing live here once instead of across separate functions.
 
 import json
 import os
-import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import boto3
 
-DEFAULT_LOG_GROUP = os.environ.get("LOG_GROUP_NAME", "/eks/boutique/pods")
 DEFAULT_REGION = os.environ.get("AWS_REGION", "us-east-1")
 DEFAULT_CLUSTER = os.environ.get("EKS_CLUSTER_NAME", "eks-cluster")
+DEFAULT_LOG_GROUP = os.environ.get("LOG_GROUP_NAME", f"/aws/containerinsights/{DEFAULT_CLUSTER}/application")
 DEFAULT_NAMESPACE = os.environ.get("K8S_NAMESPACE", "boutique")
-PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "")
 GUARDDUTY_DETECTOR_ID = os.environ.get("GUARDDUTY_DETECTOR_ID", "")
-
-METRIC_QUERIES = {
-    "pod_cpu_utilization": 'sum(rate(container_cpu_usage_seconds_total{{namespace="{namespace}", container!=""}}[5m])) by (pod)',
-    "pod_memory_utilization": 'sum(container_memory_working_set_bytes{{namespace="{namespace}", container!=""}}) by (pod)',
-    "pod_restarts": 'increase(kube_pod_container_status_restarts_total{{namespace="{namespace}"}}[1h])',
-    "deployment_replicas_unavailable": 'kube_deployment_status_replicas_unavailable{{namespace="{namespace}"}}',
-    "deployment_replicas_available": 'kube_deployment_status_replicas_available{{namespace="{namespace}"}}',
-}
-
-
-def _require_prometheus():
-    if not PROMETHEUS_URL or "<" in PROMETHEUS_URL:
-        raise ValueError(
-            "PROMETHEUS_URL is not configured on the aiops-tools Lambda environment."
-        )
-
-
-def prometheus_query(query):
-    """Run an instant PromQL query and return the result."""
-    _require_prometheus()
-    url = f"{PROMETHEUS_URL}/api/v1/query?query={urllib.parse.quote(query)}"
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.loads(resp.read())["data"]["result"]
-
-
-def prometheus_range_query(query, hours_back, step="5m"):
-    """Run a range PromQL query and return time-series data."""
-    _require_prometheus()
-    end = int(datetime.now(timezone.utc).timestamp())
-    start = end - (hours_back * 3600)
-    url = (
-        f"{PROMETHEUS_URL}/api/v1/query_range"
-        f"?query={urllib.parse.quote(query)}"
-        f"&start={start}&end={end}&step={step}"
-    )
-    with urllib.request.urlopen(url, timeout=10) as resp:
-        return json.loads(resp.read())["data"]["result"]
-
 
 def fetch_logs(params):
     filter_pattern = params.get("filter_pattern", "ERROR")
@@ -118,36 +77,55 @@ def fetch_logs(params):
 
 
 def fetch_metrics(params):
-    metric_name = params.get("metric_name", "pod_cpu_utilization")
-    namespace = params.get("namespace", DEFAULT_NAMESPACE)
-    hours_back = int(params.get("hours_back", "1"))
+    name = params.get("metric_name", "namespace_number_of_running_pods")
+    namespace = params.get("namespace", "ContainerInsights")
+    statistic = params.get("statistic", "Average")
+    hours = max(1, min(int(params.get("hours_back", "1")), 24))
+    period = max(1, min(int(params.get("period_minutes", "5")), 60))
+    end = datetime.now(timezone.utc)
 
-    try:
-        if metric_name in METRIC_QUERIES:
-            query = METRIC_QUERIES[metric_name].format(namespace=namespace)
-        else:
-            query = metric_name.format(namespace=namespace)
+    dimensions = []
+    if namespace == "ContainerInsights":
+        dimensions.append({"Name": "ClusterName", "Value": DEFAULT_CLUSTER})
+        if name == "namespace_number_of_running_pods" and not params.get("dimension_name"):
+            dimensions.append({"Name": "Namespace", "Value": DEFAULT_NAMESPACE})
 
-        raw_results = prometheus_range_query(query, hours_back)
+    supplied = (params.get("dimension_name"), params.get("dimension_value"))
+    if any(supplied) and not all(supplied):
+        raise ValueError("Supply both dimension_name and dimension_value.")
+    if all(supplied):
+        key, value = supplied
+        if not any(dimension["Name"] == key for dimension in dimensions):
+            dimensions.append({"Name": key, "Value": value})
+        elif not any(dimension["Name"] == key and dimension["Value"] == value for dimension in dimensions):
+            raise ValueError("Container Insights metrics are scoped to the configured EKS cluster.")
 
-        if not raw_results:
-            return {"status": "no_data", "metric": metric_name, "ns": namespace}
+    response = boto3.client("cloudwatch", region_name=DEFAULT_REGION).get_metric_statistics(
+        Namespace=namespace,
+        MetricName=name,
+        Dimensions=dimensions,
+        StartTime=end - timedelta(hours=hours),
+        EndTime=end,
+        Period=period * 60,
+        Statistics=[statistic],
+    )
+    points = sorted(response.get("Datapoints", []), key=lambda point: point["Timestamp"])
+    if not points:
+        return {"status": "no_data", "metric": name, "namespace": namespace, "dimensions": dimensions}
 
-        series = []
-        for r in raw_results[:10]:
-            label = r["metric"].get("pod") or r["metric"].get("deployment") or "unknown"
-            values = [float(v[1]) for v in r["values"]]
-            series.append({
-                "pod": label,
-                "cur": round(values[-1], 3),
-                "avg": round(sum(values) / len(values), 3),
-                "max": round(max(values), 3),
-            })
-
-        return {"status": "ok", "metric": metric_name, "ns": namespace, "data": series}
-
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+    return {
+        "status": "ok",
+        "metric": name,
+        "namespace": namespace,
+        "dimensions": dimensions,
+        "statistic": statistic,
+        "unit": points[-1].get("Unit"),
+        "latest": points[-1][statistic],
+        "datapoints": [
+            {"time": point["Timestamp"].isoformat(), "value": point[statistic]}
+            for point in points[-48:]
+        ],
+    }
 
 
 def check_eks_health(cluster_name, k8s_namespace):
@@ -169,55 +147,21 @@ def check_eks_health(cluster_name, k8s_namespace):
             "issues": [i["message"] for i in issues],
         })
 
-    desired_results = prometheus_query(
-        f'kube_deployment_spec_replicas{{namespace="{k8s_namespace}"}}'
-    )
-    available_results = prometheus_query(
-        f'kube_deployment_status_replicas_available{{namespace="{k8s_namespace}"}}'
-    )
-    available_map = {r["metric"].get("deployment"): int(float(r["value"][1])) for r in available_results}
-
-    deployments = []
-    unhealthy_deployments = []
-    for r in desired_results:
-        name = r["metric"].get("deployment")
-        desired = int(float(r["value"][1]))
-        available = available_map.get(name, 0)
-        healthy = desired > 0 and available == desired
-        issue = "scaled to zero" if desired == 0 else (f"{desired - available} replica(s) unavailable" if not healthy else None)
-        deployments.append({"name": name, "desired": desired, "available": available, "healthy": healthy})
-        if not healthy:
-            unhealthy_deployments.append({"name": name, "issue": issue})
-
-    restart_results = prometheus_query(
-        f'increase(kube_pod_container_status_restarts_total{{namespace="{k8s_namespace}"}}[1h])'
-    )
-    crashing_pods = [
-        {
-            "pod": r["metric"].get("pod"),
-            "container": r["metric"].get("container"),
-            "restarts": round(float(r["value"][1]), 1),
-        }
-        for r in restart_results if float(r["value"][1]) > 0
-    ]
-    crashing_pods.sort(key=lambda x: x["restarts"], reverse=True)
-
-    all_healthy = (
-        cluster_healthy
-        and all(n["healthy"] for n in nodegroups)
-        and not unhealthy_deployments
-        and not crashing_pods
-    )
-
+    telemetry = fetch_metrics({
+        "dimension_name": "Namespace",
+        "dimension_value": k8s_namespace,
+        "period_minutes": "1",
+    })
+    nodes_healthy = bool(nodegroups) and all(n["healthy"] for n in nodegroups)
+    workloads_observed = telemetry["status"] == "ok"
     return {
         "cluster": cluster_name,
-        "ns": k8s_namespace,
+        "namespace": k8s_namespace,
         "cluster_status": cluster["status"],
-        "nodes_healthy": all(n["healthy"] for n in nodegroups),
-        "deployments": deployments,
-        "unhealthy_deployments": unhealthy_deployments,
-        "crashing_pods": crashing_pods,
-        "all_healthy": all_healthy,
+        "nodegroups": nodegroups,
+        "running_pods": telemetry.get("latest"),
+        "workload_telemetry": telemetry["status"],
+        "all_healthy": cluster_healthy and nodes_healthy and workloads_observed and telemetry["latest"] > 0,
     }
 
 
@@ -350,7 +294,10 @@ def lambda_handler(event, context):
     if tool is None:
         result = {"status": "error", "message": f"Unknown apiPath: {event.get('apiPath')}"}
     else:
-        result = tool(params)
+        try:
+            result = tool(params)
+        except Exception as error:
+            result = {"status": "error", "message": str(error)}
 
     return {
         "messageVersion": "1.0",

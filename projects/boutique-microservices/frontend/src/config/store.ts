@@ -2,9 +2,7 @@
  * STORE CONFIG, the one file a business edits to make this template its own.
  *
  * Change the name, tagline, announcements, offers and contact details here.
- * Colours live in src/theme.ts. Products come from the API; sample products
- * in src/data/demoProducts.ts are only shown when the API has no catalogue
- * yet, so the template can be previewed on its own.
+ * Colours live in src/theme.ts. The API serves the catalog seeded by PostgreSQL.
  */
 
 export const storeConfig = {
@@ -38,12 +36,12 @@ export const storeConfig = {
     { label: 'New In', href: '/products?sort=newest' },
     { label: 'Dresses', href: '/products?category=Dresses' },
     { label: 'Outerwear', href: '/products?category=Outerwear' },
-    { label: 'Basics', href: '/products?category=Basics' },
+    { label: 'Bags', href: '/products?category=Bags' },
     { label: 'Shoes', href: '/products?category=Shoes' },
     { label: 'Sale', href: '/products?onSale=true' },
   ],
 
-  popularSearches: ['wool coat', 'linen shirt', 'sneakers', 'silk dress', 'tote'],
+  popularSearches: ['cashmere coat', 'silk gown', 'handbag', 'heels', 'necklace'],
 
   heroImages: [
     'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1400&q=80',

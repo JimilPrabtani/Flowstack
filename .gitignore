@@ -41,9 +41,6 @@ gitops/**/secrets.yml
 !gitops/secrets.example.yml
 *sealed-secret*.yaml.tmp
 
-# Docker
-.dockerignore
-
 # Logs
 *.log
 npm-debug.log*

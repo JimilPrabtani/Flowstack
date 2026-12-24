@@ -81,7 +81,7 @@ const SearchOverlay: React.FC<SearchOverlayProps> = ({ open, onClose }) => {
             goToResults();
           }}
         >
-          <SearchBar value={query} onChange={setQuery} placeholder="Try “wool coat” or “sneakers”" inputRef={inputRef} />
+          <SearchBar value={query} onChange={setQuery} placeholder="Try “cashmere coat” or “handbag”" inputRef={inputRef} />
         </form>
 
         {!query.trim() && (

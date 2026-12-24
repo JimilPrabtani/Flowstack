@@ -88,7 +88,7 @@ Write-Host ""
 Write-Host "  Created .env with freshly generated secrets." -ForegroundColor Green
 Write-Host "    $envPath"
 Write-Host ""
-Write-Host "  Grafana login:  admin / $grafanaPassword" -ForegroundColor Cyan
+Write-Host "  Grafana login: admin / GRAFANA_ADMIN_PASSWORD in .env" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "  Next:" -ForegroundColor Yellow
 Write-Host "    cd projects/boutique-microservices"

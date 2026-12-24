@@ -54,7 +54,7 @@ router.get('/', async (req, res) => {
 
     const countQuery = `SELECT COUNT(*) as total FROM products p LEFT JOIN categories c ON p.category_id = c.id ${whereClause}`;
     const productsQuery = `
-      SELECT p.id, p.name, p.description, p.price, p.compare_price, 
+      SELECT p.id, p.name, p.description, p.price::double precision AS price, p.compare_price,
              p.brand, p.inventory_quantity, p.is_featured, p.created_at, p.updated_at,
              COALESCE(c.name, 'Uncategorized') as category,
              '' as image_url
@@ -122,7 +122,7 @@ router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const result = await query(`
-      SELECT p.id, p.name, p.description, p.price, p.compare_price, 
+      SELECT p.id, p.name, p.description, p.price::double precision AS price, p.compare_price,
              p.brand, p.inventory_quantity, p.is_featured, p.created_at, p.updated_at,
              COALESCE(c.name, 'Uncategorized') as category,
              '' as image_url

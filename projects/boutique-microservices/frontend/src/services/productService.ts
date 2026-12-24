@@ -1,6 +1,6 @@
 import apiClient from './api';
 import { Product } from '../types';
-import { demoProducts, fallbackImageFor } from '../data/demoProducts';
+import { fallbackImageFor } from '../data/demoProducts';
 import { clothingSizes } from '../config/store';
 
 const now = new Date().toISOString();
@@ -30,7 +30,7 @@ const transformProduct = (product: any): Product => {
     isNew: Boolean(product.is_featured || product.new_arrival || product.isNew),
     discountPercentage: product.discountPercentage,
     createdAt: product.created_at || product.createdAt || now,
-    updatedAt: product.updated_at || product.updated_at || now,
+    updatedAt: product.updated_at || product.updatedAt || now,
     sizes: Array.isArray(product.sizes) && product.sizes.length ? product.sizes : clothingSizes,
     colors: Array.isArray(product.colors) && product.colors.length ? product.colors : undefined,
     fabric: product.materials || product.fabric,
@@ -63,34 +63,14 @@ const parseList = (apiResponse: any): Product[] | null => {
 export const productService = {
   getAll: async (): Promise<Product[]> => {
     try {
-      const response = await apiClient.get('/products');
-      const parsed = parseList(response.data);
-      // An empty catalogue (fresh install) previews with the sample
-      // catalogue so the template is never blank. See data/demoProducts.ts.
-      if (parsed && parsed.length > 0) return parsed;
-      return demoProducts;
+      const response = await apiClient.get('/products', { params: { limit: 100 } });
+      return parseList(response.data) ?? [];
     } catch {
-      return demoProducts;
+      return [];
     }
   },
-
   getById: async (id: string): Promise<Product> => {
-    // Sample products (and any id the API no longer knows) resolve locally.
-    const local = demoProducts.find((dp) => dp.id === id);
-    if (local) return local;
-    try {
-      const response = await apiClient.get(`/products/${id}`);
-      const product = response.data.data || response.data;
-      if (product && product.id) {
-        return transformProduct(product);
-      }
-      throw new Error('Product not found in API');
-    } catch (error) {
-      // Fall back to whatever the catalogue list knows about this id.
-      const all = await productService.getAll();
-      const found = all.find((p) => p.id === id);
-      if (found) return found;
-      throw error;
-    }
+    const response = await apiClient.get(`/products/${encodeURIComponent(id)}`);
+    return transformProduct(response.data.data);
   },
 };

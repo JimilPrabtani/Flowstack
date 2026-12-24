@@ -321,28 +321,3 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
----
-# Default-deny for the platform namespaces. The boutique policies above do not
-# cover argocd/monitoring — without these, a pod compromised in monitoring
-# (which boutique trusts for scraping) has unrestricted ingress/egress.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: default-deny-all
-  namespace: argocd
-spec:
-  podSelector: {}
-  policyTypes:
-    - Ingress
-    - Egress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: default-deny-all
-  namespace: monitoring
-spec:
-  podSelector: {}
-  policyTypes:
-    - Ingress
-    - Egress

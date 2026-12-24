@@ -3,13 +3,13 @@
   "info": {
     "title": "EKS Health Checker",
     "version": "1.0.0",
-    "description": "Checks health status of an EKS cluster including node groups, deployments, and pod restarts"
+    "description": "Reads EKS cluster status, node group health and namespace running pod telemetry"
   },
   "paths": {
     "/fetch_service_health": {
       "get": {
         "summary": "Check EKS cluster health",
-        "description": "Checks the health of an EKS cluster — cluster status, node group health, unhealthy or scaled-down deployments, and crashing pods. Use this when the user asks if services are running, if pods are healthy, if anything is down, or for a general system health check. Default cluster is eks-cluster and default namespace is boutique.",
+        "description": "Reads EKS cluster and node group health and the latest namespace running pod count from Container Insights. Use this for infrastructure triage. Deployment readiness requires separate verification.",
         "operationId": "fetch_service_health",
         "parameters": [
           {
@@ -26,7 +26,7 @@
             "name": "namespace",
             "in": "query",
             "required": false,
-            "description": "Kubernetes namespace to check deployments and pods in. Defaults to boutique.",
+            "description": "Kubernetes namespace for the running pod metric. Defaults to boutique.",
             "schema": {
               "type": "string",
               "default": "boutique"

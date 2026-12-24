@@ -1,6 +1,6 @@
 # AIOps Assistant — Kira
 
-An AI-powered SRE assistant built on AWS Bedrock Agent. Kira diagnoses production incidents by querying CloudWatch Logs, CloudWatch Metrics (via Prometheus), and EKS cluster health — then responds with root cause, evidence, and fix recommendations.
+Kira is a read-only Bedrock assistant for investigating AWS workload and security incidents. It checks CloudWatch logs and metrics, EKS cluster health, GuardDuty and Security Hub findings, and CloudTrail events.
 
 ---
 
@@ -12,80 +12,29 @@ Streamlit UI (app.py)
       ▼
 Bedrock Agent (Kira)
       │
-      ├── fetch_logs         → CloudWatch Logs
-      ├── fetch_metrics      → Prometheus (ELB endpoint)
-      └── fetch_service_health → EKS cluster + node groups
+      ├── fetch_logs              → CloudWatch Logs
+      ├── fetch_metrics           → CloudWatch and Container Insights
+      ├── fetch_service_health    → EKS and namespace pod telemetry
+      ├── fetch_security_findings → GuardDuty and Security Hub
+      └── fetch_cloudtrail_events → CloudTrail
 ```
-
----
 
 ## Prerequisites
 
-- AWS account with access to Bedrock (model access enabled for your chosen model)
-- EKS cluster running with Prometheus exposed via a LoadBalancer service
-- AWS CLI configured (`aws configure`)
-- Python 3.10+
+- Deploy the infrastructure in [the root AWS runbook](../../README.md). Terraform creates the Lambda and its IAM role, plus the Bedrock execution role.
+- Enable access to the default Bedrock model or set `BEDROCK_MODEL_ID` to an available model or inference profile.
+- Use an AWS CLI profile with permission to deploy the agent and invoke its test alias.
+- Use Python 3.10+ and install the dependencies with `python -m pip install -r requirements.txt`.
 
----
+Kira uses AWS API calls for telemetry. Prometheus stays on its private Kubernetes service and serves Grafana.
 
-## Step 1: Set Up IAM Roles
-
-Run the provided script to create both required IAM roles:
-
-```bash
-chmod +x setup-iam.sh
-./setup-iam.sh
-```
-
-This creates:
-
-| Role | Used By | Permissions |
-|------|---------|-------------|
-| `aiops-lambda-role` | The Lambda function | CloudWatch Logs read, EKS describe, Lambda basic execution |
-| `aiops-bedrock-agent-role` | Bedrock Agent | Invoke the Lambda function, invoke Bedrock models |
-
----
-
-## Step 2: Create the Lambda Function
-
-Create one Lambda function in the AWS Console (or via CLI). All three tools live in `lambda/handler.py`, routed by API path; the same function ARN is attached to all 3 action groups.
-
-| Function Name | Code File | Execution Role |
-|---------------|-----------|----------------|
-| `aiops-tools` | `lambda/handler.py` | `aiops-lambda-role` |
-
-Runtime: **Python 3.12** | Timeout: **30 seconds**
-
----
-
-## Step 3: Update the Prometheus URL
-
-The `fetch_metrics` and `fetch_health` tools query Prometheus directly. Update the `PROMETHEUS_URL` placeholder in `lambda/handler.py` before uploading the code:
-
-```python
-PROMETHEUS_URL = "http://<YOUR_PROMETHEUS_ELB_URL>:9090"
-```
-
-To get the Prometheus ELB URL, expose Prometheus as a LoadBalancer service:
-
-```bash
-kubectl patch svc kube-prometheus-stack-prometheus -n monitoring \
-  -p '{"spec": {"type": "LoadBalancer"}}'
-
-kubectl get svc kube-prometheus-stack-prometheus -n monitoring
-# Copy the EXTERNAL-IP value — that is your ELB URL
-```
-
----
-
-## Step 4: Deploy the Bedrock Agent
+## Deploy the Bedrock agent
 
 Run the deploy script. It will:
 - Verify the Lambda functions and IAM role exist
-- Set Lambda timeouts to 30s and add Bedrock invoke permissions
-- Create the Bedrock Agent (`aiops-assistant`) with the Kira system prompt
-- Attach all 3 action groups with their OpenAPI schemas
-- Prepare the agent
+- Create or update `aiops-assistant` with the Kira system prompt.
+- Create or update all five action groups with their OpenAPI schemas.
+- Wait for the agent to be prepared.
 
 ```bash
 chmod +x deploy.sh
@@ -96,7 +45,7 @@ At the end, the script prints your **Agent ID** — keep it for the next step.
 
 ---
 
-## Step 5: (Optional) Generate Sample Data
+## Generate sample data (optional)
 
 Populate CloudWatch Logs with realistic error scenarios to test Kira:
 
@@ -104,11 +53,11 @@ Populate CloudWatch Logs with realistic error scenarios to test Kira:
 python3 scripts/generate_sample_data.py --region us-east-1
 ```
 
-This writes 100 realistic log events (503 errors, OOM kills, connection pool exhaustion, etc.) to `/app/production`.
+This writes synthetic incident logs to `/app/production`. The deployed Lambda role reads the Flowstack infrastructure log groups defined in Terraform.
 
 ---
 
-## Step 6: Run the Streamlit UI
+## Run the Streamlit UI
 
 ```bash
 cp .env.example .env
@@ -148,7 +97,7 @@ aiops-assistant/
 ├── requirements.txt        # Python dependencies
 ├── .env.example            # Environment variable template
 ├── lambda/
-│   └── handler.py          # All 3 tools (logs, metrics, health), routed by apiPath
+│   └── handler.py          # Five read-only tools routed by apiPath
 ├── schemas/
 │   ├── fetch_logs.json     # OpenAPI schema for fetch_logs
 │   ├── fetch_metrics.json  # OpenAPI schema for fetch_metrics
@@ -164,7 +113,7 @@ aiops-assistant/
 - Why are we seeing 503 errors in the last hour?
 - Is CPU usage high across the boutique services?
 - Check database connections and latency
-- Are all pods healthy? Any restarts?
+- Is the EKS control plane active, and how many pods are running in boutique?
 - What are the most frequent errors in the last 2 hours?
 
 ---
@@ -173,11 +122,6 @@ aiops-assistant/
 
 ### Bedrock model access not enabled
 The deploy script will fail at agent creation if model access hasn't been requested. Go to **AWS Console → Bedrock → Model access** and enable access for the model used in `deploy.sh` before running the script.
-
-### Prometheus URL unreachable from Lambda
-`fetch_metrics` and `fetch_health` make outbound HTTP calls to the Prometheus ELB. If Lambda is deployed inside a VPC without a NAT gateway or internet gateway route, these calls will time out. Either:
-- Keep Lambda outside a VPC (default), or
-- Ensure the VPC has a route to the internet and the Prometheus ELB security group allows inbound on port 9090.
 
 ### Agent stuck in PREPARING state
 After running `deploy.sh`, the agent status shows `PREPARING`. This is normal and takes 30–60 seconds. If it stays in this state, check the Bedrock console for validation errors — usually caused by a malformed OpenAPI schema or a Lambda ARN that doesn't exist.
@@ -192,25 +136,7 @@ streamlit run app.py
 ```
 
 ### fetch_logs returns no results
-The default log group is `/eks/boutique/pods`. This group is only created after Fluent Bit starts shipping logs. Make sure `aws-for-fluent-bit` is running:
-
-```bash
-kubectl get pods -n amazon-cloudwatch
-```
-
-If the log group doesn't exist yet, run the sample data generator first (Step 5) which creates `/app/production`.
-
-### fetch_health uses wrong cluster name
-The Lambda defaults to cluster name `eks-cluster`. If your cluster has a different name, update `DEFAULT_CLUSTER` in `lambda/handler.py` before uploading the function code.
-
-### Lambda execution role missing permissions
-If `fetch_health` returns an access denied error on `eks:DescribeCluster`, the inline policy may not have propagated yet (IAM can take ~10–15 seconds). Wait and retry. If it persists, verify the inline policy is attached:
-
-```bash
-aws iam get-role-policy \
-  --role-name aiops-lambda-role \
-  --policy-name aiops-lambda-inline-policy
-```
+The default application group is `/aws/containerinsights/<cluster>/application`. Confirm the add-on is running with `kubectl get pods -n amazon-cloudwatch` and confirm that your workloads are writing logs.
 
 ### AWS credentials not resolving in Streamlit
-If `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are left blank in `.env`, boto3 falls back to the default credential chain (`~/.aws/credentials`, environment variables, IAM role). If none of those are configured, Bedrock calls will fail with an auth error. Either fill in the credentials in `.env` or ensure your terminal session has valid AWS credentials before starting Streamlit.
+If `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are left blank in `.env`, boto3 falls back to the default credential chain (`~/.aws/credentials`, environment variables, IAM role). If none of those are configured, Bedrock calls will fail with an auth error. Start Streamlit from a terminal with a valid AWS profile, SSO session, or IAM role.

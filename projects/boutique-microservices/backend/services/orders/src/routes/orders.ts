@@ -16,6 +16,7 @@
  */
 
 import express, { Request, Response } from 'express';
+import { PoolClient } from 'pg';
 import axios from 'axios';
 import { query, getPool } from '../../../../shared/db';
 import { Order } from '../types';
@@ -101,21 +102,20 @@ function validateShippingAddress(raw: unknown): Record<string, string> {
 // ---------------------------------------------------------------------------
 router.post('/', async (req: Request, res: Response) => {
   const { user } = req as AuthedRequest;
-  const pool = getPool();
-  const client = await pool.connect();
+  let client: PoolClient | undefined;
 
   try {
     const items = validateOrderItems((req.body as any)?.items);
     const shippingAddress = validateShippingAddress((req.body as any)?.shippingAddress);
 
     // Authoritative pricing: fetched server-side, never read from the client.
-    let totalAmount = 0;
+    let totalCents = 0;
     const pricedItems: { product_id: string; quantity: number; price: number }[] = [];
 
     for (const item of items) {
       const response = await axios.get(
         `${config.productsServiceUrl}/${encodeURIComponent(item.productId)}`,
-        { timeout: 5000, maxContentLength: 16 * 1024, maxBodyLength: 16 * 1024 }
+        { timeout: 5000, maxContentLength: 16 * 1024, validateStatus: (status) => status === 200 || status === 404 }
       );
       const product = response.data?.data;
 
@@ -123,7 +123,7 @@ router.post('/', async (req: Request, res: Response) => {
         throw new Error(`Product ${item.productId} is unavailable`);
       }
 
-      totalAmount += product.price * item.quantity;
+      totalCents += Math.round(product.price * 100) * item.quantity;
       pricedItems.push({
         product_id: item.productId,
         quantity: item.quantity,
@@ -131,13 +131,14 @@ router.post('/', async (req: Request, res: Response) => {
       });
     }
 
+    client = await getPool().connect();
     await client.query('BEGIN');
 
     const orderResult = await client.query(
       `INSERT INTO orders (user_id, total_amount, status, shipping_address, payment_status, created_at, updated_at)
        VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
        RETURNING *`,
-      [user.sub, totalAmount, 'pending', JSON.stringify(shippingAddress), 'pending']
+      [user.sub, totalCents / 100, 'pending', JSON.stringify(shippingAddress), 'pending']
     );
 
     const order = orderResult.rows[0];
@@ -167,7 +168,7 @@ router.post('/', async (req: Request, res: Response) => {
           quantity: item.quantity,
           price: item.price,
         })),
-        totalAmount: order.total_amount,
+        totalAmount: Number(order.total_amount),
         status: order.status,
         shippingAddress: shippingAddress as any,
         paymentStatus: order.payment_status,
@@ -178,13 +179,14 @@ router.post('/', async (req: Request, res: Response) => {
 
     res.status(201).json(response);
   } catch (error: any) {
-    await client.query('ROLLBACK').catch(() => undefined);
+    await client?.query('ROLLBACK').catch(() => undefined);
 
     // Validation problems are the caller's fault (400); everything else is ours.
     const isValidation =
       error?.message?.includes('required') ||
       error?.message?.includes('must be') ||
       error?.message?.includes('too long') ||
+      error?.message?.includes('invalid format') ||
       error?.message?.includes('unavailable');
 
     if (isValidation) {
@@ -194,9 +196,13 @@ router.post('/', async (req: Request, res: Response) => {
     console.error('[orders] create failed:', error);
     res.status(500).json({ success: false, error: 'Failed to create order' });
   } finally {
-    client.release();
+    client?.release();
   }
 });
+
+const orderFields = `o.id, o.user_id AS "userId", o.total_amount::double precision AS "totalAmount",
+  o.status, o.shipping_address AS "shippingAddress", o.payment_status AS "paymentStatus",
+  o.created_at AS "createdAt", o.updated_at AS "updatedAt"`;
 
 // ---------------------------------------------------------------------------
 // GET /my-orders — scoped to the caller's own identity
@@ -208,11 +214,12 @@ router.get('/my-orders', async (req: Request, res: Response) => {
     // req.query.userId is deliberately NOT consulted. That parameter was the
     // entire IDOR: anyone could read anyone else's orders by changing it.
     const result = await query(
-      `SELECT o.*,
+      `SELECT ${orderFields},
               COALESCE(
                 JSON_AGG(
                   JSON_BUILD_OBJECT(
                     'id', oi.id,
+                    'orderId', oi.order_id,
                     'productId', oi.product_id,
                     'quantity', oi.quantity,
                     'price', oi.price
@@ -245,11 +252,12 @@ router.get('/:id', async (req: Request, res: Response) => {
 
   try {
     const result = await query(
-      `SELECT o.*,
+      `SELECT ${orderFields},
               COALESCE(
                 JSON_AGG(
                   JSON_BUILD_OBJECT(
                     'id', oi.id,
+                    'orderId', oi.order_id,
                     'productId', oi.product_id,
                     'quantity', oi.quantity,
                     'price', oi.price
@@ -268,7 +276,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
     // Same 404 whether the order is missing or simply not yours — a 403 here
     // would confirm that an order ID exists.
-    if (!order || (order.user_id !== user.sub && user.role !== 'admin')) {
+    if (!order || (order.userId !== user.sub && user.role !== 'admin')) {
       return res.status(404).json({ success: false, error: 'Order not found' });
     }
 

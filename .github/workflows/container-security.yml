@@ -60,8 +60,8 @@ jobs:
       - name: Kubeconform
         run: |
           set -euo pipefail
-          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.16.7/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin kubeconform
-          kubeconform -strict -ignore-missing-schemas -summary gitops/k8s
+          kubectl kustomize gitops | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0-alpine \
+            -strict -kubernetes-version 1.34.0 -ignore-missing-schemas -summary
       - name: Kube-linter
         uses: stackrox/kube-linter-action@v1
         with:
@@ -83,7 +83,7 @@ jobs:
       - name: Enforce pinned images and USER
         run: |
           set -euo pipefail
-          ! grep -R --include='Dockerfile' -n "FROM node:20-alpine\|FROM nginx:1.27-alpine\|FROM postgres:15-alpine" projects/ || (echo "FAIL: unpinned base image (use 20.18.1 / 1.27.3 / 15.10)" && exit 1)
+          ! grep -R --include='Dockerfile' -n "FROM node:22-alpine\|FROM nginx:1.30-alpine\|FROM postgres:15-alpine" projects/ || (echo "FAIL: unpinned base image" && exit 1)
           ! grep -R --include='*.yml' -n "imagePullPolicy: IfNotPresent" gitops/k8s/ || echo "WARN: IfNotPresent with mutable tag — prefer digest pin + Always"
           ! grep -R --include='*.yml' -n "storageClassName: gp2" gitops/k8s/ || (echo "FAIL: gp2 storage (use gp3 encrypted)" && exit 1)
           echo "Container gates passed."

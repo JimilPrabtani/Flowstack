@@ -6,11 +6,8 @@
     One-command local deployment for Windows:
       1. Checks Docker is installed and running (starts Docker Desktop if found)
       2. Creates .env with strong secrets if it is missing or still placeholder
-      3. Builds the React frontend if build/index.html is missing
-         (or always, with -RebuildFrontend)
-      4. Runs: docker compose up -d --build
-      5. Waits for http://localhost:3000/healthz and :3001/healthz
-      6. Prints the URLs you can open in your browser
+      3. Builds the frontend and APIs inside Docker and waits for readiness
+      4. Prints the URLs you can open in your browser
 
     ASCII only on purpose: Windows PowerShell 5.1 can mis-read UTF-8 dashes.
 
@@ -29,7 +26,6 @@
 param(
     [switch]$Reset,
     [switch]$RebuildFrontend,
-    [switch]$SkipFrontendBuild,
     [switch]$OpenBrowser,
     [int]$TimeoutSeconds = 240
 )
@@ -45,7 +41,7 @@ function Ok($msg)   { Write-Host "    OK: $msg" -ForegroundColor Green }
 function Warn($msg) { Write-Host "    ! $msg" -ForegroundColor Yellow }
 
 # ---------------------------------------------------------------------------
-Step "1/5  Checking Docker (needed to run the website on your PC)"
+Step "1/3  Checking Docker (needed to run the website on your PC)"
 # ---------------------------------------------------------------------------
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Write-Host "Docker is not installed or not on PATH." -ForegroundColor Red
@@ -92,7 +88,7 @@ if (-not (Test-DockerReady)) {
 Ok "Docker is running (server $(docker info --format '{{.ServerVersion}}'))"
 
 # ---------------------------------------------------------------------------
-Step "2/5  Checking your private settings file (.env)"
+Step "2/3  Checking your private settings file (.env)"
 # ---------------------------------------------------------------------------
 $needsEnv = $false
 if (-not (Test-Path $envExample)) { throw "Missing template: $envExample" }
@@ -115,77 +111,25 @@ if (-not (Test-Path $envFile)) { throw ".env was not created. Aborting." }
 Ok ".env is ready (secrets stay on your PC, never committed)"
 
 # ---------------------------------------------------------------------------
-Step "3/5  Checking the website pages (frontend build)"
-# ---------------------------------------------------------------------------
-$buildIndex = Join-Path $appDir 'frontend\build\index.html'
-if ($SkipFrontendBuild) {
-    Warn "Skipping frontend build (-SkipFrontendBuild set)."
-} elseif (($RebuildFrontend) -or (-not (Test-Path $buildIndex))) {
-    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-        Write-Host "Node.js/npm is needed to build the frontend once." -ForegroundColor Red
-        Write-Host "Install Node.js 20+ from https://nodejs.org/ then re-run."
-        exit 1
-    }
-    Write-Host "    Building the website pages. This can take 1-3 minutes..."
-    Push-Location (Join-Path $appDir 'frontend')
-    try {
-        if (-not (Test-Path 'node_modules')) { npm install }
-        if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
-    } finally { Pop-Location }
-    Ok "Frontend built -> frontend\build"
-} else {
-    Ok "Frontend build already exists (use -RebuildFrontend to rebuild)"
-}
-if (-not (Test-Path $buildIndex)) {
-    throw "frontend\build\index.html is missing. Re-run without -SkipFrontendBuild."
-}
-
-# ---------------------------------------------------------------------------
-Step "4/5  Starting all services with Docker Compose"
-# ---------------------------------------------------------------------------
+Step "3/3  Building and starting Docker Compose services"
 Push-Location $appDir
 try {
     if ($Reset) {
-        Warn "-Reset set: stopping and DELETING the local database volume first."
+        Warn "-Reset set: removing the local database and monitoring volumes."
         docker compose down -v
+        if ($LASTEXITCODE -ne 0) { throw "docker compose down failed" }
     }
-    Write-Host "    Building images (first run 3-5 minutes, later runs are faster)..."
-    docker compose up -d --build
-    if ($LASTEXITCODE -ne 0) { throw "docker compose up failed - see errors above" }
+    if ($RebuildFrontend) {
+        docker compose build --no-cache frontend
+        if ($LASTEXITCODE -ne 0) { throw "Frontend image build failed" }
+    }
+    docker compose up --build --wait --wait-timeout $TimeoutSeconds
+    if ($LASTEXITCODE -ne 0) { throw "The stack failed to become ready. Run docker compose logs in $appDir." }
     docker compose ps
 } finally { Pop-Location }
-Ok "Containers started"
-
-# ---------------------------------------------------------------------------
-Step "5/5  Waiting for the website to answer"
-# ---------------------------------------------------------------------------
-function Test-Url($url) {
-    try {
-        $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 5
-        return ($r.StatusCode -eq 200)
-    } catch { return $false }
-}
-
-$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-$frontendOk = $false; $gatewayOk = $false
-while ((Get-Date) -lt $deadline) {
-    if (-not $frontendOk) { $frontendOk = Test-Url 'http://localhost:3000/healthz' }
-    if (-not $gatewayOk)  { $gatewayOk  = Test-Url 'http://localhost:3001/healthz' }
-    if ($frontendOk -and $gatewayOk) { break }
-    Write-Host "    waiting... frontend=$frontendOk gateway=$gatewayOk"
-    Start-Sleep -Seconds 5
-}
 
 Write-Host ""
-if ($frontendOk -and $gatewayOk) {
-    Write-Host "SUCCESS - your website is running locally:" -ForegroundColor Green
-} else {
-    Write-Host "WARNING - containers started, but health checks did not pass in time." -ForegroundColor Yellow
-    Write-Host "Run:  cd projects\boutique-microservices ; docker compose logs --tail 50"
-}
-Write-Host ""
+Write-Host "Your local storefront is ready." -ForegroundColor Green
 Write-Host "  Store (open this) : http://localhost:3000"
 Write-Host "  Register account  : http://localhost:3000/register   (password 12+ characters)"
 Write-Host "  API gateway       : http://localhost:3001/healthz"
@@ -196,7 +140,7 @@ Write-Host "  Stop the site     : .\scripts\stop-local.ps1    (or double-click s
 Write-Host "  View logs         : cd projects\boutique-microservices ; docker compose logs -f"
 Write-Host ""
 
-if ($OpenBrowser -and $frontendOk) {
+if ($OpenBrowser) {
     Start-Process 'http://localhost:3000'
     Write-Host "Opened http://localhost:3000 in your default browser." -ForegroundColor Green
 }

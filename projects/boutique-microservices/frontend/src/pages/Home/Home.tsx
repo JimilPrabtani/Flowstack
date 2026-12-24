@@ -6,8 +6,6 @@ import {
   Box,
   Button,
   Grid,
-  TextField,
-  Alert,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -60,9 +58,6 @@ const Home: React.FC = () => {
   const [tab, setTab] = useState('All');
   const [heroIndex, setHeroIndex] = useState(0);
   const heroTouchX = useRef<number | null>(null);
-  const [email, setEmail] = useState('');
-  const [newsletterState, setNewsletterState] = useState<'idle' | 'done' | 'error'>('idle');
-
   useEffect(() => {
     let cancelled = false;
     productService
@@ -92,20 +87,6 @@ const Home: React.FC = () => {
     const pool = tab === 'All' ? products : products.filter((p) => p.category === tab);
     return pool.slice(0, 8);
   }, [products, tab]);
-
-  const subscribe = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setNewsletterState('error');
-      return;
-    }
-    try {
-      localStorage.setItem('atelier-newsletter', email.trim());
-    } catch {
-      // storage unavailable, the confirmation below still stands
-    }
-    setNewsletterState('done');
-  };
 
   return (
     <>
@@ -693,60 +674,6 @@ const Home: React.FC = () => {
         </Grid>
       </Container>
 
-      {/* Newsletter — Editorial Private Invitation */}
-      <Container maxWidth="md" sx={{ pb: { xs: 2, md: 4 } }}>
-        <Reveal>
-          <Box
-            sx={{
-              backgroundColor: palette.surface,
-              border: `1px solid ${palette.line}`,
-              px: { xs: 3, md: 8 },
-              py: { xs: 5, md: 7 },
-              textAlign: 'center',
-            }}
-          >
-            <Typography variant="caption" sx={{ color: palette.accent, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.14em', display: 'block', mb: 1 }}>
-              Private Dispatch
-            </Typography>
-            <Typography variant="h2" component="h2" gutterBottom>
-              First looks, twice a month
-            </Typography>
-            <Typography variant="body1" color="text.secondary" paragraph sx={{ maxWidth: '48ch', mx: 'auto' }}>
-              Early access to small-batch drops, restocks, and care notes — plus{' '}
-              <strong>{storeConfig.promoCodes.WELCOME10?.percent ?? 10}% off</strong> your first order when you join.
-            </Typography>
-            {newsletterState === 'done' ? (
-              <Alert severity="success" sx={{ textAlign: 'left', mt: 2.5, maxWidth: 520, mx: 'auto' }}>
-                Welcome in. Your code <strong>{Object.keys(storeConfig.promoCodes)[0]}</strong> works at checkout.
-              </Alert>
-            ) : (
-              <Box component="form" onSubmit={subscribe} sx={{ mt: 3, maxWidth: 520, mx: 'auto' }}>
-                <Box sx={{ display: 'flex', gap: 1, flexDirection: { xs: 'column', sm: 'row' } }}>
-                  <TextField
-                    fullWidth
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setNewsletterState('idle');
-                    }}
-                    placeholder="you@example.com"
-                    aria-label="Email address for newsletter"
-                    error={newsletterState === 'error'}
-                    helperText={newsletterState === 'error' ? 'Please enter a valid email address.' : undefined}
-                  />
-                  <Button type="submit" variant="contained" size="large" sx={{ whiteSpace: 'nowrap', px: 4 }}>
-                    Join list
-                  </Button>
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
-                  Sent twice monthly. Unsubscribe in a single click.
-                </Typography>
-              </Box>
-            )}
-          </Box>
-        </Reveal>
-      </Container>
     </>
   );
 };

@@ -7,16 +7,12 @@
 # serves with nginx, so the runtime image contains no build tooling at all.
 # =============================================================================
 
-FROM node:20.18.1-alpine AS builder
+FROM node:22.23.5-alpine AS builder
 
 WORKDIR /app
 
 COPY package*.json ./
-# `npm install`, not `npm ci`: this is an npm workspace and the only lockfile
-# lives at the workspace root, outside this build context. `npm ci` would fail
-# with "no package-lock.json found". Generate a lockfile in frontend/ and
-# switch to `npm ci` for reproducible builds.
-RUN npm install
+RUN npm ci
 
 COPY . .
 RUN npm run build
@@ -24,7 +20,7 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 # Runtime
 # -----------------------------------------------------------------------------
-FROM nginx:1.27.3-alpine
+FROM nginx:1.30.9-alpine
 
 # Serve on 8080 rather than 80 so the process never needs the
 # NET_BIND_SERVICE capability and can run as an unprivileged user.

@@ -1,13 +1,4 @@
-data "aws_caller_identity" "current" {}
-
-locals {
-  terraform_principal_arn = can(regex("^arn:aws:sts::[0-9]+:assumed-role/[^/]+/.+$", data.aws_caller_identity.current.arn)) ? regexreplace(data.aws_caller_identity.current.arn, "^arn:aws:sts::([0-9]+):assumed-role/([^/]+)/.+$", "arn:aws:iam::$1:role/$2") : data.aws_caller_identity.current.arn
-}
-
-# -----------------------------------------------------------------------------
-# 1. AWS Account Security, KMS, CloudTrail, GuardDuty, Security Hub, Config,
-#    Inspector, Detective, IAM Access Analyzer, SNS Alerting, AWS Backup
-# -----------------------------------------------------------------------------
+# Account security, audit logging, detection, and backup.
 module "security" {
   source = "./modules/security"
 
@@ -147,24 +138,7 @@ module "edge" {
 # -----------------------------------------------------------------------------
 # 8. EKS Access Entries (Separation of Duties: Admin vs Read-Only Auditors)
 # -----------------------------------------------------------------------------
-resource "aws_eks_access_entry" "terraform_admin" {
-  cluster_name  = module.eks.cluster_name
-  principal_arn = local.terraform_principal_arn
-  type          = "STANDARD"
-}
-
-resource "aws_eks_access_policy_association" "terraform_admin" {
-  cluster_name  = module.eks.cluster_name
-  principal_arn = local.terraform_principal_arn
-  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
-
-  access_scope {
-    type = "cluster"
-  }
-
-  depends_on = [aws_eks_access_entry.terraform_admin]
-}
-
+# EKS creates the cluster creator's administrator access entry at bootstrap.
 resource "aws_eks_access_entry" "readonly_auditor" {
   for_each = toset(var.readonly_auditor_role_arns)
 
@@ -190,15 +164,20 @@ resource "aws_eks_access_policy_association" "readonly_auditor" {
 # -----------------------------------------------------------------------------
 # 9. In-Cluster Platform Controllers (ArgoCD, Prometheus/Grafana, AWS LBC, ESO)
 # -----------------------------------------------------------------------------
-data "aws_eks_cluster_auth" "eks" {
-  name = module.eks.cluster_name
+locals {
+  eks_token_args = ["eks", "get-token", "--cluster-name", module.eks.cluster_name, "--region", var.region]
 }
 
 provider "kubernetes" {
   alias                  = "eks"
   host                   = module.eks.cluster_endpoint
   cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-  token                  = data.aws_eks_cluster_auth.eks.token
+
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    command     = "aws"
+    args        = local.eks_token_args
+  }
 }
 
 provider "helm" {
@@ -207,7 +186,11 @@ provider "helm" {
   kubernetes = {
     host                   = module.eks.cluster_endpoint
     cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
-    token                  = data.aws_eks_cluster_auth.eks.token
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+      args        = local.eks_token_args
+    }
   }
 }
 
@@ -227,7 +210,7 @@ module "argocd" {
     helm       = helm.eks
   }
 
-  depends_on = [module.eks, module.secrets, aws_eks_access_policy_association.terraform_admin]
+  depends_on = [module.eks, module.secrets]
 }
 
 # -----------------------------------------------------------------------------
@@ -243,7 +226,7 @@ module "aiops" {
   logs_audit_kms_key_arn   = module.security.logs_audit_kms_key_arn
   cloudtrail_log_group_arn = module.security.cloudtrail_log_group_arn
   eks_log_group_arn        = module.eks.cluster_log_group_arn
-  guardduty_detector_id    = coalesce(module.security.guardduty_detector_id, "")
+  guardduty_detector_id    = module.security.guardduty_detector_id == null ? "" : module.security.guardduty_detector_id
   lambda_zip_path          = "${path.module}/../aiops-assistant/lambda/aiops-tools.zip"
   log_retention_days       = var.log_retention_days
 }

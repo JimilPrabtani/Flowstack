@@ -65,6 +65,13 @@ data "aws_iam_policy_document" "aiops_lambda" {
   }
 
   statement {
+    sid       = "CloudWatchMetricsReadOnly"
+    effect    = "Allow"
+    actions   = ["cloudwatch:GetMetricStatistics"]
+    resources = ["*"]
+  }
+
+  statement {
     sid    = "EKSReadScoped"
     effect = "Allow"
     actions = [
@@ -109,7 +116,7 @@ resource "aws_lambda_function" "aiops_tools" {
 
   environment {
     variables = {
-      LOG_GROUP_NAME        = "/eks/boutique/pods"
+      LOG_GROUP_NAME        = "/aws/containerinsights/${var.cluster_name}/application"
       EKS_CLUSTER_NAME      = var.cluster_name
       K8S_NAMESPACE         = "boutique"
       GUARDDUTY_DETECTOR_ID = var.guardduty_detector_id

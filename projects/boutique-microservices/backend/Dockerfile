@@ -5,7 +5,7 @@
 ARG SERVICE
 ARG PORT
 
-FROM node:20.18.1-alpine AS builder
+FROM node:22.23.5-alpine AS builder
 ARG SERVICE
 
 WORKDIR /app
@@ -22,10 +22,10 @@ RUN npx tsc --project services/${SERVICE}
 # Fetch official AWS RDS CA bundle so services verify RDS TLS certificates.
 RUN node -e "fetch('https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>require('fs').writeFileSync('/tmp/rds-global-bundle.pem',t))"
 
-FROM node:20.18.1-alpine
+FROM node:22.23.5-alpine
 ARG SERVICE
 ARG PORT
-ENV SERVICE=${SERVICE} PORT=${PORT} NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
+ENV SERVICE=${SERVICE} PORT=${PORT}
 
 WORKDIR /app
 
@@ -34,10 +34,11 @@ RUN npm install --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/services/${SERVICE}/dist ./dist
 COPY --from=builder /tmp/rds-global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
 
 RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
 USER nodejs
 
 EXPOSE ${PORT}
 
-CMD node dist/services/${SERVICE}/src/index.js
+CMD ["sh", "-c", "exec node \"dist/services/${SERVICE}/src/index.js\""]

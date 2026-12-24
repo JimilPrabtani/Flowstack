@@ -5,6 +5,7 @@ metadata:
   namespace: boutique
 spec:
   backoffLimit: 3
+  activeDeadlineSeconds: 300
   template:
     metadata:
       labels:
@@ -20,7 +21,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: restore
-          image: postgres:15.10-alpine
+          image: postgres:15.20-alpine
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -44,10 +45,10 @@ spec:
               done
 
               echo "Creating databases..."
-              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -f /dump/10-create-databases.sql
+              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -f /dump/10-create-databases.sql
 
               echo "Applying schema..."
-              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -f /dump/20-init-schema.sql
+              psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -f /dump/20-init-schema.sql
 
               echo "RDS schema initialization completed."
           env:
