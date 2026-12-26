@@ -1,0 +1,1098 @@
+{
+  "elements": [
+    {
+      "tag": "Icon",
+      "icon": "user",
+      "texts": [
+        {
+          "text": "Shopper",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Web browser",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "browser",
+      "x": 54,
+      "y": 218,
+      "width": 66,
+      "height": 66
+    },
+    {
+      "tag": "Relationship",
+      "from": "nginx",
+      "to": "gateway",
+      "label": "/api",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 63,
+        "y": -8,
+        "width": 22,
+        "height": 16
+      },
+      "id": "conn_nginx_gateway",
+      "x": 723,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          156,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Relationship",
+      "from": "apis",
+      "to": "prom",
+      "label": "/metrics",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#157766",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 67,
+        "y": -8,
+        "width": 48,
+        "height": 16
+      },
+      "id": "conn_apis_prom",
+      "x": 158,
+      "y": 960,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          189,
+          0
+        ]
+      ]
+    },
+    {
+      "bgColor": "#f8f6ff",
+      "borderColor": "#bda8e5",
+      "tag": "Group",
+      "title": {
+        "text": "Build and deployment",
+        "icon": "github-actions",
+        "bgColor": "#f8f6ff"
+      },
+      "id": "delivery",
+      "x": 15,
+      "y": 495,
+      "width": 742,
+      "height": 297
+    },
+    {
+      "tag": "Textbox",
+      "text": "Backend pods use database credentials and JWT keys.",
+      "fontSize": 17,
+      "hAlign": "center",
+      "id": "secretInfo",
+      "x": 840,
+      "y": 735,
+      "width": 384.953125,
+      "height": 17.796875,
+      "containerId": "secrets"
+    },
+    {
+      "bgColor": "#fffaf1",
+      "borderColor": "#e8c18a",
+      "tag": "Group",
+      "title": {
+        "text": "Secrets",
+        "icon": "lock-keyhole",
+        "bgColor": "#fffaf1"
+      },
+      "id": "secrets",
+      "x": 795,
+      "y": 495,
+      "width": 742,
+      "height": 297
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-waf",
+      "texts": [
+        {
+          "text": "AWS WAF",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Filters requests",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "waf",
+      "x": 247,
+      "y": 218,
+      "width": 66,
+      "height": 66,
+      "containerId": "edge"
+    },
+    {
+      "tag": "Icon",
+      "icon": "terraform",
+      "texts": [
+        {
+          "text": "Terraform",
+          "color": "#183454",
+          "fontSize": 16
+        }
+      ],
+      "id": "terraform",
+      "x": 1435,
+      "y": 15,
+      "width": 44,
+      "height": 44
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-rds",
+      "texts": [
+        {
+          "text": "Amazon RDS",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "4 PostgreSQL databases",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "db",
+      "x": 1402,
+      "y": 218,
+      "width": 66,
+      "height": 66
+    },
+    {
+      "tag": "Icon",
+      "icon": "streamlit",
+      "texts": [
+        {
+          "text": "Streamlit",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Operator UI",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "ui",
+      "x": 884,
+      "y": 910,
+      "width": 66,
+      "height": 66,
+      "containerId": "ops"
+    },
+    {
+      "tag": "Icon",
+      "icon": "node",
+      "texts": [
+        {
+          "text": "API gateway",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Routes and access",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "gateway",
+      "x": 879,
+      "y": 218,
+      "width": 66,
+      "height": 66,
+      "containerId": "eks"
+    },
+    {
+      "tag": "Textbox",
+      "text": "Infrastructure managed by",
+      "fontSize": 18,
+      "hAlign": "left",
+      "id": "infra",
+      "x": 1165,
+      "y": 26,
+      "width": 196.359375,
+      "height": 18.65625
+    },
+    {
+      "tag": "Relationship",
+      "from": "sm",
+      "to": "eso",
+      "label": "Read",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#a56928",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 73,
+        "y": -8,
+        "width": 30,
+        "height": 16
+      },
+      "id": "conn_sm_eso",
+      "x": 951,
+      "y": 613,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          183,
+          0
+        ]
+      ]
+    },
+    {
+      "bgColor": "#f2f7ff",
+      "borderColor": "#9abbe8",
+      "tag": "Group",
+      "title": {
+        "text": "Incident investigation",
+        "icon": "search",
+        "bgColor": "#f2f7ff"
+      },
+      "id": "ops",
+      "x": 795,
+      "y": 830,
+      "width": 742,
+      "height": 303
+    },
+    {
+      "tag": "Icon",
+      "icon": "github",
+      "texts": [
+        {
+          "text": "GitOps",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Image tags",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "git",
+      "x": 353,
+      "y": 665,
+      "width": 54,
+      "height": 54,
+      "containerId": "delivery"
+    },
+    {
+      "tag": "Relationship",
+      "from": "browser",
+      "to": "waf",
+      "label": "HTTPS",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 29,
+        "y": -8,
+        "width": 41,
+        "height": 16
+      },
+      "id": "conn_browser_waf",
+      "x": 120,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          127,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Textbox",
+      "text": "GuardDuty · Security Hub · CloudTrail",
+      "fontSize": 17,
+      "hAlign": "center",
+      "id": "opsSources",
+      "x": 870,
+      "y": 1085,
+      "width": 260.609375,
+      "height": 17.796875,
+      "containerId": "ops"
+    },
+    {
+      "tag": "Icon",
+      "icon": "refresh-cw",
+      "texts": [
+        {
+          "text": "External Secrets",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Operator",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "eso",
+      "x": 1134,
+      "y": 580,
+      "width": 66,
+      "height": 66,
+      "containerId": "secrets"
+    },
+    {
+      "bgColor": "#fffaf1",
+      "borderColor": "#e8c18a",
+      "tag": "Group",
+      "title": {
+        "text": "AWS edge",
+        "icon": "shield-check",
+        "bgColor": "#fffaf1"
+      },
+      "id": "edge",
+      "x": 205,
+      "y": 121,
+      "width": 340,
+      "height": 263
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-elastic-container-registry",
+      "texts": [
+        {
+          "text": "Amazon ECR",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Image registry",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "ecr",
+      "x": 353,
+      "y": 555,
+      "width": 54,
+      "height": 54,
+      "containerId": "delivery"
+    },
+    {
+      "tag": "Relationship",
+      "from": "gateway",
+      "to": "services",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_gateway_services",
+      "x": 945,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          162,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-bedrock",
+      "texts": [
+        {
+          "text": "Kira",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Amazon Bedrock",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "kira",
+      "x": 1134,
+      "y": 910,
+      "width": 66,
+      "height": 66,
+      "containerId": "ops"
+    },
+    {
+      "tag": "Relationship",
+      "from": "ci",
+      "to": "git",
+      "label": "Update",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#704ca2",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 30,
+        "y": -8,
+        "width": 43,
+        "height": 16
+      },
+      "id": "conn_ci_git",
+      "x": 148,
+      "y": 646,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          103,
+          0
+        ],
+        [
+          103,
+          46
+        ],
+        [
+          205,
+          46
+        ]
+      ]
+    },
+    {
+      "tag": "Relationship",
+      "from": "prom",
+      "to": "graf",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#157766",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_prom_graf",
+      "x": 413,
+      "y": 960,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          184,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Relationship",
+      "from": "ui",
+      "to": "kira",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_ui_kira",
+      "x": 950,
+      "y": 943,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          184,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "prometheus",
+      "texts": [
+        {
+          "text": "Prometheus",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Scrapes every 15s",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "prom",
+      "x": 347,
+      "y": 927,
+      "width": 66,
+      "height": 66,
+      "containerId": "metrics"
+    },
+    {
+      "tag": "Relationship",
+      "from": "services",
+      "to": "db",
+      "label": "TLS",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 128,
+        "y": -8,
+        "width": 23,
+        "height": 16
+      },
+      "id": "conn_services_db",
+      "x": 1173,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          229,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-elastic-load-balancing",
+      "texts": [
+        {
+          "text": "Public ALB",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "TLS with ACM",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "lb",
+      "x": 431,
+      "y": 218,
+      "width": 66,
+      "height": 66,
+      "containerId": "edge"
+    },
+    {
+      "bgColor": "#f2faf7",
+      "borderColor": "#99cdbe",
+      "tag": "Group",
+      "title": {
+        "text": "Service monitoring",
+        "icon": "activity",
+        "bgColor": "#f2faf7"
+      },
+      "id": "metrics",
+      "x": 15,
+      "y": 830,
+      "width": 742,
+      "height": 303
+    },
+    {
+      "tag": "Textbox",
+      "text": "At checkout, Orders fetches current prices from Products before saving the order.",
+      "fontSize": 18,
+      "hAlign": "center",
+      "id": "orders",
+      "x": 380,
+      "y": 408,
+      "width": 604.0625,
+      "height": 18.65625
+    },
+    {
+      "tag": "Icon",
+      "icon": "typescript",
+      "texts": [
+        {
+          "text": "Services",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Auth · Products · Orders · Users",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "services",
+      "x": 1107,
+      "y": 218,
+      "width": 66,
+      "height": 66,
+      "containerId": "eks"
+    },
+    {
+      "tag": "Relationship",
+      "from": "waf",
+      "to": "lb",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_waf_lb",
+      "x": 313,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          118,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "argo",
+      "texts": [
+        {
+          "text": "Argo CD",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Syncs to EKS",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "argo",
+      "x": 608,
+      "y": 665,
+      "width": 54,
+      "height": 54,
+      "containerId": "delivery"
+    },
+    {
+      "tag": "Textbox",
+      "text": "CloudWatch logs and metrics · EKS health",
+      "fontSize": 17,
+      "hAlign": "center",
+      "id": "opsInfo",
+      "x": 870,
+      "y": 1057,
+      "width": 292.140625,
+      "height": 17.796875,
+      "containerId": "ops"
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-secrets-manager",
+      "texts": [
+        {
+          "text": "AWS Secrets Manager",
+          "color": "#183454",
+          "fontSize": 19
+        }
+      ],
+      "id": "sm",
+      "x": 885,
+      "y": 580,
+      "width": 66,
+      "height": 66,
+      "containerId": "secrets"
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-lambda",
+      "texts": [
+        {
+          "text": "AWS Lambda",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Read-only tools",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "lambda",
+      "x": 1376,
+      "y": 910,
+      "width": 66,
+      "height": 66,
+      "containerId": "ops"
+    },
+    {
+      "bgColor": "#f2f7ff",
+      "borderColor": "#9abbe8",
+      "tag": "Group",
+      "title": {
+        "text": "Amazon EKS  ·  boutique namespace",
+        "icon": "aws-elastic-kubernetes-service",
+        "bgColor": "#f2f7ff"
+      },
+      "id": "eks",
+      "x": 580,
+      "y": 121,
+      "width": 692,
+      "height": 263
+    },
+    {
+      "tag": "Relationship",
+      "from": "eso",
+      "to": "secret",
+      "label": "Sync",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#a56928",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 71,
+        "y": -8,
+        "width": 29,
+        "height": 16
+      },
+      "id": "conn_eso_secret",
+      "x": 1200,
+      "y": 613,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          179,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "grafana",
+      "texts": [
+        {
+          "text": "Grafana",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Service dashboard",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "graf",
+      "x": 597,
+      "y": 927,
+      "width": 66,
+      "height": 66,
+      "containerId": "metrics"
+    },
+    {
+      "tag": "Relationship",
+      "from": "kira",
+      "to": "lambda",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_kira_lambda",
+      "x": 1200,
+      "y": 943,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          176,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "lock-keyhole",
+      "texts": [
+        {
+          "text": "Kubernetes Secret",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "boutique-secrets",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "secret",
+      "x": 1379,
+      "y": 580,
+      "width": 66,
+      "height": 66,
+      "containerId": "secrets"
+    },
+    {
+      "tag": "Textbox",
+      "text": "Flowstack  ·  AWS reference architecture",
+      "fontSize": 32,
+      "hAlign": "left",
+      "id": "title",
+      "x": 15,
+      "y": 27,
+      "width": 532.734375,
+      "height": 30.84375
+    },
+    {
+      "tag": "Relationship",
+      "from": "ecr",
+      "to": "eksPull",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#704ca2",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_ecr_eksPull",
+      "x": 407,
+      "y": 582,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          201,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "node",
+      "texts": [
+        {
+          "text": "Five APIs",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Gateway + 4 services",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "apis",
+      "x": 92,
+      "y": 927,
+      "width": 66,
+      "height": 66,
+      "containerId": "metrics"
+    },
+    {
+      "tag": "Icon",
+      "icon": "react",
+      "texts": [
+        {
+          "text": "Storefront",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "React + nginx",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "nginx",
+      "x": 657,
+      "y": 218,
+      "width": 66,
+      "height": 66,
+      "containerId": "eks"
+    },
+    {
+      "tag": "Relationship",
+      "from": "ci",
+      "to": "ecr",
+      "label": "Push",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#704ca2",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "labelPlacement": {
+        "x": 37,
+        "y": -8,
+        "width": 29,
+        "height": 16
+      },
+      "id": "conn_ci_ecr",
+      "x": 148,
+      "y": 622,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          103,
+          0
+        ],
+        [
+          103,
+          -40
+        ],
+        [
+          205,
+          -40
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "aws-elastic-kubernetes-service",
+      "texts": [
+        {
+          "text": "EKS",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Pulls images",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "eksPull",
+      "x": 608,
+      "y": 555,
+      "width": 54,
+      "height": 54,
+      "containerId": "delivery"
+    },
+    {
+      "tag": "Relationship",
+      "from": "git",
+      "to": "argo",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#704ca2",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_git_argo",
+      "x": 407,
+      "y": 692,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          201,
+          0
+        ]
+      ]
+    },
+    {
+      "tag": "Icon",
+      "icon": "github-actions",
+      "texts": [
+        {
+          "text": "GitHub Actions",
+          "color": "#183454",
+          "fontSize": 19
+        },
+        {
+          "text": "Builds and scans",
+          "color": "#425b75",
+          "fontSize": 15
+        }
+      ],
+      "id": "ci",
+      "x": 82,
+      "y": 601,
+      "width": 66,
+      "height": 66,
+      "containerId": "delivery"
+    },
+    {
+      "tag": "Relationship",
+      "from": "lb",
+      "to": "nginx",
+      "label": "",
+      "lineStyle": "solid",
+      "lineWidth": 1.6,
+      "color": "#3569A0",
+      "fromPort": "right",
+      "toPort": "left",
+      "endArrowhead": "triangle",
+      "id": "conn_lb_nginx",
+      "x": 497,
+      "y": 251,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          160,
+          0
+        ]
+      ]
+    }
+  ]
+}

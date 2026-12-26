@@ -23,7 +23,9 @@
 ---
 
 <p align="center">
-  <img src="./docs/assets/DEVOPS-2.png" alt="Architecture diagram" width="100%" />
+  <a href="./diagrams/DevSecOps Project Document.png">
+    <img src="./diagrams/DevSecOps Project Document.png" alt="Flowstack AWS architecture. HTTPS requests pass through AWS WAF and the load balancer to the EKS storefront, API gateway, services, and RDS. Four panels show deployment, secrets, monitoring, and Kira." width="100%" />
+  </a>
 </p>
 
 ---

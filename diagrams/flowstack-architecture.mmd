@@ -1,0 +1,40 @@
+flowchart LR
+    Shopper([Shopper]) -->|HTTPS| Edge["Public ALB<br/>AWS WAF + ACM certificate"]
+    subgraph EKS["Amazon EKS · boutique namespace"]
+        Web["Storefront<br/>React + nginx"] -->|/api| Gateway["API gateway<br/>Routing and access control"]
+        Gateway --> Auth["Auth"]
+        Gateway --> Products["Products"]
+        Gateway --> Orders["Orders"]
+        Gateway --> Users["User profiles"]
+        Orders -->|Check prices| Products
+    end
+    Edge --> Web
+    Auth -->|TLS| DB[("Amazon RDS · PostgreSQL<br/>Four private databases")]
+    Products --> DB
+    Orders --> DB
+    Users --> DB
+
+    Actions["GitHub Actions<br/>Test, build and scan"] -->|Push images| ECR["Amazon ECR"]
+    ECR -->|Pull images| EKS
+    Actions -->|Update image tags| Git["GitOps manifests"]
+    Git --> Argo["Argo CD"]
+    Argo -->|Sync| EKS
+
+    Manager["AWS Secrets Manager"] --> ESO["External Secrets Operator"]
+    ESO --> Secret["Kubernetes Secret<br/>boutique-secrets"]
+    Secret -->|Database credentials and JWT keys| EKS
+
+    EKS -->|Five APIs · /metrics every 15 seconds| Prom["Prometheus"]
+    Prom --> Grafana["Grafana"]
+    UI["Streamlit UI"] --> Kira["Kira on Amazon Bedrock"]
+    Kira --> Tools["Read-only Lambda tools"]
+    Tools --> AWS["CloudWatch logs and metrics · EKS health<br/>GuardDuty · Security Hub · CloudTrail"]
+
+    classDef blue fill:#eaf2ff,color:#183969,stroke:#7295c6
+    classDef teal fill:#e4f7f3,color:#0e524a,stroke:#4d9a92
+    classDef amber fill:#fff3de,color:#70441a,stroke:#c68c45
+    classDef violet fill:#f3effb,color:#55368b,stroke:#a38bc9
+    class Web,Gateway,Auth,Products,Orders,Users,Kira,Tools,UI,AWS blue
+    class Prom,Grafana,DB teal
+    class Edge,Manager,ESO,Secret amber
+    class Actions,ECR,Git,Argo violet
